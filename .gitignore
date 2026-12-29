@@ -1,4 +1,7 @@
 /tmp/
 /test/
-/.tuicolors*
+/.tuicolors
+/.tuicolors.lock
 __pycache__/
+.tuicolors-state
+.tuicolors-state.lock
