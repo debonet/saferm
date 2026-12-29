@@ -1,0 +1,206 @@
+.Dd December 28, 2026
+.Dt SAFERECOVER 1
+.Os
+.Sh NAME
+.Nm saferecover
+.Nd find and restore archived items from the dumpster
+.Sh SYNOPSIS
+.Nm
+.Op Fl -list
+.Op Fl -anywhere
+.Op Fl -literal
+.Op Fl -plain
+.Op Fl -
+.Ar pattern ...
+.Nm
+.Fl -list
+.Op Fl -anywhere
+.Nm
+.Op Fl -list
+.Fl -id Ar id
+.Nm
+.Fl -help
+.Sh DESCRIPTION
+.Nm
+searches dumpster entries by original path and restores selected versions
+to their original destinations.
+The dumpster includes files moved by
+.Xr saferemove 1
+and copies saved by
+.Xr safesnapshot 1 .
+With no arguments,
+.Nm
+prints a short usage summary.
+The supplied
+.Ic unrm
+and
+.Ic undel
+aliases for zsh and tcsh/csh pass wildcard characters to
+.Nm .
+In other shells, quote patterns when using the aliases.
+Quote patterns when calling the executable directly to keep the shell from
+expanding them first.
+.Pp
+Patterns may be absolute or relative to the working directory.
+Wildcard matching is case-sensitive.
+The patterns
+.Li * ,
+.Li \&? ,
+and bracket expressions match within one path component, including dotfiles.
+With
+.Fl -anywhere ,
+each pattern matches the basename across all original directories.
+.Pp
+A single matching version of an absent path is restored immediately.
+When several versions match the same path, the interactive picker lists
+archived versions from most recent to oldest.
+If a file is currently at that path, it appears first in the picker.
+Select it to keep it as-is.
+Choosing an older version moves the current file to the dumpster before
+restoring the selected version.
+The saved version can then be recovered like any other archived item.
+Without a terminal, use
+.Fl -list
+and
+.Fl -id
+to choose one.
+Independent paths can be restored even if another path is ambiguous or fails.
+.Pp
+A destination must have an existing parent.
+An existing directory blocks replacement.
+Restoring a directory also restores the descendants saved with that version.
+Reconnect an external volume at its original mount point to restore its items.
+.Sh OPTIONS
+.Bl -tag -width "--anywhere"
+.It Fl -list
+List matched archived entries with their IDs, original paths, and timestamps.
+Dates include milliseconds and the UTC offset.
+When no pattern is supplied, list items matching
+.Li *
+in the working directory or across all original directories with
+.Fl -anywhere .
+.It Fl -id Ar id
+Select a version by full ID or unique prefix.
+When an existing file occupies the destination, save it before restoring the
+selected version.
+Can be used with
+.Fl -list
+to inspect a version without restoring it.
+.It Fl -anywhere
+Search basenames across original directories.
+.It Fl -literal
+Treat patterns as literal paths or basenames.
+.It Fl -plain
+Use the numbered picker in an interactive terminal.
+.It Fl -
+End options, for example before a path starting with a dash.
+.It Fl h , Fl -help
+Show a short usage summary.
+.El
+.Sh TERMINAL PICKER
+The selected row uses black text on blue.
+A colored arrow and text identify the marked row on the terminal's default
+background.
+The live file starts selected and marked, or the most recently deleted
+version if the file is absent.
+The lower pane shows a unified diff from the marked version to the selected
+version, with old and new line numbers.
+Removed lines are pink and added lines are green.
+Line-number gutters and changed words use stronger shades of those colors.
+Light backgrounds use the reference palette.
+Dark backgrounds use more saturated fills with light text.
+The picker queries the terminal background when supported and checks
+.Ev COLORFGBG
+as a fallback.
+Unchanged lines use the terminal's default foreground and background.
+When the selected version is also marked, the pane shows the file itself.
+The framed text preview displays up to 2 MB.
+Text diffs require Git and two regular files of at most 2 MB each.
+Long lines wrap, and the picker displays the entire diff within that file
+size limit.
+The version list shows archived versions by their relative removal ages.
+Ages use one decimal place, with numbers right-aligned and units left-aligned.
+The details box uses the selected row's colors and repeats its removal age
+alongside its modification and creation ages and full local timestamps.
+The highlight joins the selected row to the box, which follows the selection
+along the right side of the Versions frame.
+In a narrow terminal, the box moves below the list and an inset highlight
+connects it to the selected row.
+.Pp
+The heavier frame shows which area has keyboard focus.
+Blue headers fold change hunks or reveal the unchanged lines between them.
+.Bl -tag -width "Page Up / Page Down"
+.It Em Tab
+Switch focus between the version list and the file or diff.
+.It Em Up / Down
+Select a version or scroll the file by one display line, according to focus.
+.It Em Left / Right
+Select a version in the list or jump to a blue section in the diff.
+.It Em Enter
+In the list, restore the highlighted archived version or keep the live file.
+In the preview, toggle the focused section.
+.It Em Space
+Mark a version in the list or toggle the focused preview section.
+.It Ic m
+Mark the selected version when the list has focus.
+.It Em Page Up / Page Down
+Scroll the focused preview one page.
+.It Ic q No or Em Escape
+Skip this path.
+.It Ic o
+Open the focused regular file in its associated application.
+A live version opens at its original path.
+An archived version opens from a private read-only temporary copy.
+.El
+.Pp
+The picker displays images decoded by macOS ImageIO.
+When comparing two images, it uses the same fit scale and top-left alignment
+for both images.
+Black fills areas outside the smaller image.
+With the preview focused, Up doubles the diff scale and Down halves it.
+The initial scale is one half.
+Left or Right switches between the signed and absolute difference modes.
+The signed mode computes
+.Li "scale * (focused - marked) + 127"
+and the absolute mode computes
+.Li "2 * scale * abs(focused - marked)"
+per color channel, clipped to the range 0 to 255.
+Other binary previews show sizes in bytes and the signed difference from
+the marked version when available.
+.Pp
+In the numbered picker, enter a version number to select it,
+.Ic v Ar number
+to preview up to 12,000 bytes,
+.Ic d Ar first second
+to diff, or
+.Ic q
+to skip.
+.Sh ENVIRONMENT
+.Bl -tag -width SAFERM_DUMPSTER
+.It Ev SAFERM_DUMPSTER
+Set the private dumpster directory.
+.It Ev XDG_DATA_HOME
+Use the
+.Pa saferm
+subdirectory when
+.Ev SAFERM_DUMPSTER
+is unset.
+The default is
+.Pa ~/.local/share/saferm .
+.El
+.Sh EXIT STATUS
+Status 0 indicates success.
+Status 1 indicates no match, an ambiguous noninteractive selection,
+or a recovery error.
+Invalid usage returns 2 and keyboard interruption returns 130.
+.Sh EXAMPLES
+.Bd -literal -offset indent
+saferecover 'draft*'
+saferecover --list --anywhere foo
+saferecover --id ID
+saferecover --literal 'todo[1]'
+.Ed
+.Sh SEE ALSO
+.Xr git-diff 1 ,
+.Xr saferemove 1 ,
+.Xr safesnapshot 1

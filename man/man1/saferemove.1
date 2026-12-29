@@ -1,0 +1,139 @@
+.Dd December 26, 2026
+.Dt SAFEREMOVE 1
+.Os
+.Sh NAME
+.Nm saferemove ,
+.Nm saferm
+.Nd move files to a recoverable dumpster
+.Sh SYNOPSIS
+.Nm
+.Op Fl f | Fl i
+.Op Fl dIPRrvWx
+.Op Fl -
+.Ar path ...
+.Nm
+.Fl -help
+.Sh DESCRIPTION
+.Nm
+uses the macOS
+.Xr rm 1
+command line and moves filesystem objects to a private dumpster.
+.Ic saferm
+is an alternate command name.
+Each move creates a separate recovery entry, including repeated removals
+from the same original path.
+Use
+.Xr saferecover 1
+to list and restore entries.
+The supplied shell aliases map
+.Ic rm
+to
+.Nm
+and
+.Ic delete
+to
+.Pa /bin/rm
+for permanent removal.
+.Pp
+An ordinary symbolic link is moved as a link.
+A trailing slash requires a directory and follows a final symbolic link.
+The filesystem root, the operands
+.Pa .
+and
+.Pa .. ,
+and dumpster paths and their ancestors are protected.
+Objects are moved by rename, so hard links and open file handles still
+refer to the same filesystem objects.
+With no arguments,
+.Nm
+prints a short usage summary.
+.Sh OPTIONS
+.Bl -tag -width "--help"
+.It Fl d
+Allow removal of empty directories.
+.It Fl f
+Suppress per-item prompts and ignore missing operands.
+Overrides a preceding
+.Fl i .
+With no operands, succeed without doing anything.
+.It Fl i
+Ask before each move.
+With recursive removal, also ask before descending into each directory.
+Overrides a preceding
+.Fl f .
+With neither flag, an interactive terminal prompts for write-protected
+items other than symbolic links.
+.It Fl I
+Ask once before processing four or more existing operands or a recursive
+directory operand.
+This prompt can be combined with
+.Fl f
+or
+.Fl i .
+.It Fl P
+Accepted for macOS compatibility.
+Has no effect.
+.It Fl R , Fl r
+Recursively move directory trees.
+With
+.Fl i ,
+individual items may be accepted or skipped.
+.It Fl v
+Print each path moved.
+.It Fl W
+With nonrecursive operands, invoke the native filesystem whiteout operation.
+With
+.Fl r
+or
+.Fl R ,
+the flag is ignored.
+Use
+.Xr saferecover 1
+for ordinary dumpster recovery.
+.It Fl x
+Stay on the starting filesystem of each recursive operand.
+.It Fl -
+End options.
+Use before operand names that begin with a dash.
+.It Fl -help
+Show a short usage summary.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width SAFERM_DUMPSTER
+.It Ev SAFERM_DUMPSTER
+Set the private directory for the dumpster index and local payloads.
+.It Ev XDG_DATA_HOME
+Use the
+.Pa saferm
+subdirectory when
+.Ev SAFERM_DUMPSTER
+is unset.
+The default is
+.Pa ~/.local/share/saferm .
+.El
+.Sh FILES
+.Bl -tag -width ".saferm-<uid>"
+.It Pa ~/.local/share/saferm
+Default dumpster.
+.It Pa .saferm-<uid>
+Private storage on other volumes.
+The main dumpster indexes these payloads.
+A move fails if a writable private location or exclusive rename is unavailable
+on the source volume.
+.El
+.Sh EXIT STATUS
+.Ex -std
+Status 1 also applies when the
+.Fl I
+prompt is declined.
+Invalid usage, including invocation with no arguments, returns 64.
+Keyboard interruption returns 130.
+.Sh EXAMPLES
+.Bd -literal -offset indent
+saferemove -- -draft
+saferemove -ri old-tree
+saferecover --list
+.Ed
+.Sh SEE ALSO
+.Xr rm 1 ,
+.Xr saferecover 1

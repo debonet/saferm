@@ -1,0 +1,72 @@
+.Dd December 29, 2026
+.Dt SAFESNAPSHOT 1
+.Os
+.Sh NAME
+.Nm safesnapshot
+.Nd copy live files into the private dumpster
+.Sh SYNOPSIS
+.Nm
+.Op Fl -
+.Ar path ...
+.Nm
+.Fl -help
+.Sh DESCRIPTION
+.Nm
+saves an independent copy of each supplied file in the same dumpster used by
+.Xr saferemove 1 .
+The live file stays at its original path.
+Each copy gets its own recovery ID, which the command prints.
+Later edits to the live file leave the copy intact.
+Regular files and symbolic links are supported.
+A symbolic link is copied as a link and can have a missing target.
+Directory operands and special files are rejected.
+With no arguments,
+.Nm
+prints a short usage summary.
+.Pp
+The supplied shell aliases provide
+.Ic ss
+as a shortcut.
+Snapshots can be listed or restored with
+.Xr saferecover 1
+or its aliases
+.Ic undel
+and
+.Ic unrm .
+Recovering a snapshot while a live file occupies the destination
+first moves the live file into the dumpster.
+.Sh OPTIONS
+.Bl -tag -width "--help"
+.It Fl -
+End options, for example before a filename starting with a dash.
+.It Fl h , Fl -help
+Show a short usage summary.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width SAFERM_DUMPSTER
+.It Ev SAFERM_DUMPSTER
+Set the private dumpster directory.
+.It Ev XDG_DATA_HOME
+Use the
+.Pa saferm
+subdirectory when
+.Ev SAFERM_DUMPSTER
+is unset.
+The default is
+.Pa ~/.local/share/saferm .
+.El
+.Sh EXIT STATUS
+Status 0 indicates that every copy succeeded.
+Status 1 indicates that a copy or dumpster operation failed.
+Invalid usage returns 2 and keyboard interruption returns 130.
+.Sh EXAMPLES
+.Bd -literal -offset indent
+ss notes.txt
+safesnapshot draft.txt outline.txt
+safesnapshot -- -draft
+saferecover --list notes.txt
+.Ed
+.Sh SEE ALSO
+.Xr saferecover 1 ,
+.Xr saferemove 1 ,
+.Xr safexpunge 1

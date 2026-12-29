@@ -1,0 +1,160 @@
+.Dd December 29, 2026
+.Dt SAFEXPUNGE 1
+.Os
+.Sh NAME
+.Nm safexpunge ,
+.Nm safeexpunge
+.Nd review and permanently remove selected dumpster entries
+.Sh SYNOPSIS
+.Nm
+.Op Fl dfIiPrRvx
+.Op Fl -all
+.Op Fl -
+.Op Ar pattern ...
+.Nm
+.Fl -help
+.Sh DESCRIPTION
+.Nm
+opens an interactive picker listing archived versions, including snapshots.
+Without any patterns or
+.Fl -all ,
+it prints a short usage summary and exits.
+.Ic safeexpunge
+is an alternate command name.
+Each version has its own row.
+Original paths are shown relative to the common directory in the
+.Dq From
+heading.
+The focused row and its timestamps use black text on pink.
+Other checked entries use white text on red.
+The pink highlight runs across the gap between the focused row and the
+timestamp panel on wide terminals.
+Entries on disconnected volumes are unavailable.
+The picker does not modify live files.
+.Pp
+Each pattern matches original paths, either absolute or relative to the
+working directory.
+Matching is case-sensitive.
+Wildcards match within a single path component, including dotfiles.
+Patterns limit the picker to matching archived paths and check all eligible
+versions.
+.Fl -all
+shows the entire dumpster.
+Use it without patterns to start with every row unchecked, or add patterns
+to check the matching versions.
+The supplied
+.Ic expunge
+alias passes globs through to the picker in zsh and tcsh/csh.
+In other shells, quote globs when using the alias.
+Also quote globs when invoking
+.Nm
+directly.
+.Pp
+The preview shows a unified diff from the live file to the selected archive
+when both are regular text files of at most 2 MB and Git is available.
+For a path with no live file, it previews the archive itself.
+Images use the same fit scale and top-left alignment when compared.
+Other binary files show sizes in bytes and the signed difference from
+the live version when available.
+An archived directory includes all contents stored inside that entry.
+Each separately archived descendant is independently selectable and counts
+as one entry.
+.Sh KEYS
+.Bl -tag -width "Page Up / Page Down"
+.It Em Tab
+Switch focus between the list and the preview.
+.It Em Up / Down
+Select an entry in the list or scroll the preview one display line.
+.It Em Left / Right
+Select an entry in the list or jump between blue sections of the diff.
+.It Em Space
+Check or uncheck the selected entry in the list.
+In the preview, toggle the focused section.
+.It Em Enter
+Open the review dialog from the list when entries are checked.
+In the preview, toggle the focused section.
+.It Em Page Up / Page Down
+Scroll the preview one page.
+.It Ic q No or Em Escape
+Cancel.
+.It Ic o
+Open a private read-only temporary copy of the focused regular file in
+its associated application.
+.El
+.Pp
+In an image diff, Up doubles the scale and Down halves it, starting at
+one half.
+Left or Right switches between
+.Li "scale * (focused - live) + 127"
+and
+.Li "2 * scale * abs(focused - live)" .
+Each result is clipped to the range 0 to 255 per color channel.
+.Pp
+The centered review dialog dims the picker.
+Its top panel lists checked entries relative to their common directory.
+Use the arrow or page keys to scroll.
+Type the exact displayed count in the red panel and press Enter to
+permanently remove the checked entries from the dumpster.
+Confirmation is required with every flag, including
+.Fl f .
+Esc returns to the picker with the existing checks.
+.Sh OPTIONS
+.Bl -tag -width "--all"
+.It Fl -all
+Browse all archived entries.
+.It Fl d
+Allow expunging empty archived directories.
+.It Fl f
+Ignore patterns that match no entries.
+Overrides an earlier
+.Fl i .
+.It Fl i
+Start with every row unchecked for individual review.
+Overrides an earlier
+.Fl f .
+.It Fl I
+Use the batch confirmation required for every expunge.
+.It Fl r , Fl R
+Allow expunging nonempty archived directories and include descendants
+archived in the same removal when a pattern matches a directory version.
+.It Fl v
+Print the original path and ID of each expunged version.
+.It Fl x
+Stay on the starting filesystem when expanding recursive matches.
+.It Fl P
+Accepted for macOS compatibility.
+Has no effect.
+.It Fl -
+End options, for example before a path starting with a dash.
+.It Fl h , Fl -help
+Show a short usage summary.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width SAFERM_DUMPSTER
+.It Ev SAFERM_DUMPSTER
+Set the private dumpster directory.
+.It Ev XDG_DATA_HOME
+Use the
+.Pa saferm
+subdirectory when
+.Ev SAFERM_DUMPSTER
+is unset.
+The default is
+.Pa ~/.local/share/saferm .
+.El
+.Sh EXIT STATUS
+Status 0 indicates success or cancellation.
+Status 1 indicates a picker, dumpster, or expunge error.
+Invalid usage, including a noninteractive terminal, returns 2.
+Keyboard interruption returns 130.
+.Sh EXAMPLES
+.Bd -literal -offset indent
+expunge --all
+expunge draft*
+expunge -rv old-tree
+safexpunge 'draft*' '/path/to/notes.txt'
+.Ed
+.Sh SEE ALSO
+.Xr saferecover 1 ,
+.Xr saferemove 1 ,
+.Xr safesnapshot 1

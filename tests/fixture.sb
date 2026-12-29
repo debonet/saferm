@@ -1,0 +1,17 @@
+(version 1)
+(deny default)
+
+(allow file-read*)
+(allow file-map-executable)
+(allow process-exec process-fork sysctl-read signal)
+
+(allow file-write*
+    (subpath (param "FIXTURE"))
+    (subpath (param "SECOND_FIXTURE")))
+
+;; Console devices for the terminal picker test. No metadata or unlink access.
+(allow pseudo-tty)
+(allow file-write-data file-ioctl
+    (literal "/dev/null")
+    (literal "/dev/ptmx")
+    (regex #"^/dev/ttys[0-9]+$"))

@@ -1,0 +1,77 @@
+.Dd December 26, 2026
+.Dt MIGRATE-LEGACY-DUMPSTER 1
+.Os
+.Sh NAME
+.Nm migrate-legacy-dumpster
+.Nd import an old dumpster into saferemove
+.Sh SYNOPSIS
+.Nm
+.Op Fl -apply
+.Op Fl -from Ar directory
+.Op Fl -legacy-absolute
+.Nm
+.Fl -help
+.Sh DESCRIPTION
+.Nm
+is a one-time importer for legacy timestamped dumpster payloads and their
+.Pa .und
+sidecar records.
+With no arguments,
+.Nm
+prints a short usage summary.
+Use
+.Fl -from Ar directory
+to preview the destination paths.
+Apply the migration after reviewing the paths.
+Each successful import moves the payload and then removes the corresponding
+sidecar.
+Missing payloads and ambiguous paths are reported and left in the legacy
+directory.
+Use
+.Ic saferecover --list --anywhere
+to inspect the new dumpster after import.
+.Sh OPTIONS
+.Bl -tag -width "--legacy-absolute"
+.It Fl -from Ar directory
+Read the old dumpster from
+.Ar directory .
+The default is
+.Pa ~/.dumpster .
+.It Fl -apply
+Move valid payloads and remove imported sidecars.
+Without this option, preview the migration.
+.It Fl -legacy-absolute
+Interpret
+.Li //
+in a legacy zsh sidecar as the separator before an original absolute operand.
+Preview with this option before using it together with
+.Fl -apply .
+.It Fl h , Fl -help
+Show a short usage summary.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width SAFERM_DUMPSTER
+.It Ev SAFERM_DUMPSTER
+Set the new dumpster directory.
+.It Ev XDG_DATA_HOME
+Use its
+.Pa saferm
+subdirectory when
+.Ev SAFERM_DUMPSTER
+is unset.
+The default is
+.Pa ~/.local/share/saferm .
+.El
+.Sh EXIT STATUS
+Status 0 indicates that all recognized records were processed.
+Status 1 indicates that records were skipped or an error occurred.
+Invalid usage returns 2 and keyboard interruption returns 130.
+.Sh EXAMPLES
+.Bd -literal -offset indent
+\&./migrate-legacy-dumpster --from "$HOME/.dumpster"
+\&./migrate-legacy-dumpster --legacy-absolute
+\&./migrate-legacy-dumpster --legacy-absolute --apply
+.Ed
+.Sh SEE ALSO
+.Xr saferecover 1 ,
+.Xr saferemove 1

@@ -1,0 +1,120 @@
+.Dd December 29, 2026
+.Dt INSTALL-SHELL 1
+.Os
+.Sh NAME
+.Nm install-shell
+.Nd configure saferemove aliases for an interactive shell
+.Sh SYNOPSIS
+.Nm
+.Fl -apply | Fl -dry-run
+.Op Fl -shell Ar name
+.Op Fl -bin-dir Ar directory
+.Nm
+.Fl -help
+.Sh DESCRIPTION
+.Nm
+adds the program directory to the interactive shell's path and defines
+.Ic rm ,
+.Ic undel ,
+.Ic unrm ,
+.Ic ss ,
+.Ic expunge ,
+and
+.Ic delete .
+It detects the calling shell and falls back to
+.Ev SHELL .
+Start a new shell session to load the settings.
+.Pp
+The installer appends a managed block to the startup file.
+On later runs it updates that block in place.
+The first edit to an existing file creates a private
+.Pa .saferm.bak
+copy alongside the file.
+If the startup file is a symbolic link, the installer edits its target.
+.Pp
+Live-file patterns for
+.Ic rm
+and
+.Ic ss
+use normal shell expansion.
+The zsh and tcsh/csh aliases pass archive patterns through to
+.Ic undel ,
+.Ic unrm ,
+and
+.Ic expunge .
+Quote archive patterns in the other supported shells.
+.Sh STARTUP FILES
+.Bl -tag -width "ksh, ksh93, mksh"
+.It zsh
+.Pa ~/.zshrc ,
+or
+.Pa .zshrc
+in
+.Ev ZDOTDIR .
+.It Bash
+.Pa ~/.bashrc
+and the first existing file among
+.Pa ~/.bash_profile ,
+.Pa ~/.bash_login ,
+and
+.Pa ~/.profile .
+If none exists, the installer creates
+.Pa ~/.bash_profile .
+.It fish
+.Pa ~/.config/fish/config.fish ,
+using
+.Ev XDG_CONFIG_HOME
+when set.
+.It tcsh, csh
+The applicable
+.Pa ~/.tcshrc
+or
+.Pa ~/.cshrc .
+.It ksh, ksh93, mksh
+The startup file named by
+.Ev ENV ,
+or
+.Pa ~/.kshrc
+for ksh and ksh93 and
+.Pa ~/.mkshrc
+for mksh.
+.It sh, dash, ash
+The startup file named by
+.Ev ENV .
+When it is unset or empty, the installer writes
+.Pa ~/.shrc
+and sets
+.Ev ENV
+for these shells in
+.Pa ~/.profile .
+Use a login session or start an interactive shell with
+.Ev ENV
+set to
+.Pa ~/.shrc .
+.El
+.Sh OPTIONS
+.Bl -tag -width "--bin-dir directory"
+.It Fl -apply
+Write the shell startup settings.
+.It Fl -shell Ar name
+Choose a supported shell explicitly.
+.It Fl -bin-dir Ar directory
+Use an existing installation in this directory.
+The default is the checkout containing
+.Nm .
+.It Fl -dry-run
+Show which startup files would change.
+.It Fl h , Fl -help
+Show command usage.
+.El
+.Sh EXAMPLES
+.Bd -literal -offset indent
+\&./install-shell --apply
+\&./install-shell --shell fish --dry-run
+\&./install-shell --apply --bin-dir "$HOME/.local/bin"
+.Ed
+.Sh SEE ALSO
+.Xr saferecover 1 ,
+.Xr saferemove 1 ,
+.Xr safesnapshot 1 ,
+.Xr safexpunge 1
