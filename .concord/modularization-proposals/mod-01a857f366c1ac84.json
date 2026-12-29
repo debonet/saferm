@@ -1,0 +1,176 @@
+{
+  "schema_version": 2,
+  "recommendation_id": "mod-01a857f366c1ac84",
+  "project_fingerprint": "f02088ac074609614cc779e377c0422e6c83755678acc207c5bd408208d22fe6",
+  "proposal": {
+    "schema_version": 2,
+    "project_fingerprint": "f02088ac074609614cc779e377c0422e6c83755678acc207c5bd408208d22fe6",
+    "scope": null,
+    "modules": [
+      {
+        "id": "module-66c86d1f10dfc528",
+        "name": "Storage",
+        "purpose": "Own archived payloads, version records, snapshots, restoration, expunge, and the Darwin filesystem safety checks used by those operations.",
+        "specification_ids": [],
+        "implementation_ids": [],
+        "implementation_files": [],
+        "unit_test_ids": [],
+        "unit_test_files": [],
+        "dependencies": [],
+        "source_files": [],
+        "directory": "modules/storage"
+      },
+      {
+        "id": "module-5d8e8c96d436b413",
+        "name": "Picker",
+        "purpose": "Own interactive recovery and expunge review, text and image comparisons, and read-only viewer copies.",
+        "specification_ids": [],
+        "implementation_ids": [],
+        "implementation_files": [],
+        "unit_test_ids": [],
+        "unit_test_files": [],
+        "dependencies": [
+          "module-66c86d1f10dfc528"
+        ],
+        "source_files": [],
+        "directory": "modules/picker"
+      },
+      {
+        "id": "module-09a706ec4f62fc02",
+        "name": "Commands",
+        "purpose": "Own command-line parsing and dispatch, the shell installer, and public launchers for removal, snapshots, recovery, expunge, and migration.",
+        "specification_ids": [],
+        "implementation_ids": [],
+        "implementation_files": [],
+        "unit_test_ids": [],
+        "unit_test_files": [],
+        "dependencies": [
+          "module-66c86d1f10dfc528",
+          "module-5d8e8c96d436b413"
+        ],
+        "source_files": [
+          "saferemove",
+          "saferecover",
+          "safesnapshot",
+          "safexpunge",
+          "migrate-legacy-dumpster",
+          "install-shell",
+          "shell/aliases.fish",
+          "shell/aliases.sh",
+          "shell/aliases.tcsh",
+          "shell/aliases.zsh"
+        ],
+        "directory": "modules/commands"
+      }
+    ],
+    "repository_boundary_recommendations": [
+      {
+        "module_id": "module-66c86d1f10dfc528",
+        "kind": "directory",
+        "reason": "Keep the shared release and test harness in this repository.",
+        "affected_dependencies": []
+      },
+      {
+        "module_id": "module-5d8e8c96d436b413",
+        "kind": "directory",
+        "reason": "Keep the shared release and test harness in this repository.",
+        "affected_dependencies": []
+      },
+      {
+        "module_id": "module-09a706ec4f62fc02",
+        "kind": "directory",
+        "reason": "Keep the shared release and test harness in this repository.",
+        "affected_dependencies": []
+      }
+    ],
+    "project_dependencies": [],
+    "integration_test_ids": [],
+    "unclassified_test_ids": [],
+    "unexamined_dependencies": [],
+    "reviewed_external_dependencies": [],
+    "remediation_tasks": [
+      {
+        "id": "relocate-dumpster",
+        "kind": "file-split",
+        "source_path": "_dumpster.py",
+        "artifact_ids": [],
+        "description": "Move the untagged storage file and update the picker, commands, and fixture imports.",
+        "intended_result": "The complete _dumpster.py source lives at modules/storage/_dumpster.py with its existing behavior.",
+        "artifact_groups": [
+          {
+            "module_id": "module-66c86d1f10dfc528",
+            "artifact_ids": [],
+            "target_path": "modules/storage/_dumpster.py",
+            "application": "manual"
+          }
+        ]
+      },
+      {
+        "id": "relocate-picker",
+        "kind": "file-split",
+        "source_path": "_picker.py",
+        "artifact_ids": [],
+        "description": "Move the untagged picker file and update recovery, expunge, and picker tests.",
+        "intended_result": "The complete _picker.py source lives at modules/picker/_picker.py with its existing behavior.",
+        "artifact_groups": [
+          {
+            "module_id": "module-5d8e8c96d436b413",
+            "artifact_ids": [],
+            "target_path": "modules/picker/_picker.py",
+            "application": "manual"
+          }
+        ]
+      },
+      {
+        "id": "relocate-media",
+        "kind": "file-split",
+        "source_path": "_media.py",
+        "artifact_ids": [],
+        "description": "Move the untagged native decoder, renderer, and viewer support with the picker.",
+        "intended_result": "The complete _media.py source lives at modules/picker/_media.py with its existing behavior.",
+        "artifact_groups": [
+          {
+            "module_id": "module-5d8e8c96d436b413",
+            "artifact_ids": [],
+            "target_path": "modules/picker/_media.py",
+            "application": "manual"
+          }
+        ]
+      },
+      {
+        "id": "relocate-cli",
+        "kind": "file-split",
+        "source_path": "_cli.py",
+        "artifact_ids": [],
+        "description": "Move the untagged CLI help helper and update public launcher imports. Keep root command paths, aliases, and installer assets stable.",
+        "intended_result": "The complete _cli.py source lives at modules/commands/_cli.py with its existing behavior.",
+        "artifact_groups": [
+          {
+            "module_id": "module-09a706ec4f62fc02",
+            "artifact_ids": [],
+            "target_path": "modules/commands/_cli.py",
+            "application": "manual"
+          }
+        ]
+      },
+      {
+        "id": "preserve-vm-sandbox",
+        "kind": "integration-update",
+        "artifact_ids": [],
+        "description": "Update the VM archive manifest and code-path references. Preserve the existing read-only project and write-only fixture containment checks.",
+        "intended_result": "The cross-module integration suite runs from the same disposable macOS VM entry point."
+      },
+      {
+        "id": "index-existing-behavior",
+        "kind": "concord-onboarding",
+        "artifact_ids": [],
+        "description": "The current Concord index has no specifications or implementation or test identities. Record and link the supported behavior after the boundaries are approved. Distinguish actual unit tests from cross-module integration tests.",
+        "intended_result": "Concord checks ownership and dependencies against indexed project artifacts."
+      }
+    ],
+    "cycle_resolution_plans": []
+  },
+  "completeness": "complete",
+  "validation_issues": [],
+  "submitted_at": "2026-12-29T19:04:32.412Z"
+}

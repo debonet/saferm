@@ -62,33 +62,6 @@ class Raster:
 
 
 @dataclass(frozen=True)
-class ImageComparison:
-    focused: Raster
-    marked: Raster | None = None
-
-    def pixels(self, max_width, max_height, scale, absolute):
-        original_width = self.focused.original_width
-        original_height = self.focused.original_height
-        if self.marked is not None:
-            original_width = max(original_width, self.marked.original_width)
-            original_height = max(original_height, self.marked.original_height)
-        factor = min(max_width / original_width, max_height / original_height)
-        width = max(1, min(max_width, round(original_width * factor)))
-        height = max(1, min(max_height, round(original_height * factor)))
-        focused = self.focused.rgb_canvas(width, height, factor)
-        if self.marked is None:
-            return width, height, focused
-        marked = self.marked.rgb_canvas(width, height, factor)
-        if absolute:
-            levels = [min(255, round(2 * scale * value)) for value in range(256)]
-            rgb = bytes(levels[abs(first - second)] for first, second in zip(focused, marked))
-        else:
-            levels = [max(0, min(255, round(value * scale + 127))) for value in range(-255, 256)]
-            rgb = bytes(levels[first - second + 255] for first, second in zip(focused, marked))
-        return width, height, rgb
-
-
-@dataclass(frozen=True)
 class FileMedia:
     size: int
     binary: bool
@@ -216,6 +189,56 @@ class Rectangle(ctypes.Structure):
     _fields_ = [(name, ctypes.c_double) for name in ("x", "y", "width", "height")]
 
 
+def launch_associated(path):
+    absolute = os.path.abspath(path)
+    if sys.platform == "win32":
+        os.startfile(absolute)
+    elif sys.platform == "darwin":
+        result = subprocess.run(
+            ["/usr/bin/open", absolute], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, text=True,
+        )
+        if result.returncode:
+            raise OSError(result.stderr.strip() or "The associated application could not open the file.")
+    else:
+        subprocess.Popen(
+            ["xdg-open", absolute], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+
+
+@dataclass(frozen=True)
+class ImageComparison:
+    focused: Raster
+    marked: Raster | None = None
+
+    # @implements s-pi7pig
+    # @implements s-pi7pik
+    # @tested-by #ut-piidim
+    def pixels(self, max_width, max_height, scale, absolute):
+        original_width = self.focused.original_width
+        original_height = self.focused.original_height
+        if self.marked is not None:
+            original_width = max(original_width, self.marked.original_width)
+            original_height = max(original_height, self.marked.original_height)
+        factor = min(max_width / original_width, max_height / original_height)
+        width = max(1, min(max_width, round(original_width * factor)))
+        height = max(1, min(max_height, round(original_height * factor)))
+        focused = self.focused.rgb_canvas(width, height, factor)
+        if self.marked is None:
+            return width, height, focused
+        marked = self.marked.rgb_canvas(width, height, factor)
+        if absolute:
+            levels = [min(255, round(2 * scale * value)) for value in range(256)]
+            rgb = bytes(levels[abs(first - second)] for first, second in zip(focused, marked))
+        else:
+            levels = [max(0, min(255, round(value * scale + 127))) for value in range(-255, 256)]
+            rgb = bytes(levels[first - second + 255] for first, second in zip(focused, marked))
+        return width, height, rgb
+
+
+# @implements s-pi4opn
+# @tested-by #ut-pic0py
 def read_only_copy(path, name):
     # The application can load the copy after the picker exits.
     name = Path(name).name
@@ -233,21 +256,3 @@ def read_only_copy(path, name):
         directory.rmdir()
         raise
     return target
-
-
-def launch_associated(path):
-    absolute = os.path.abspath(path)
-    if sys.platform == "win32":
-        os.startfile(absolute)
-    elif sys.platform == "darwin":
-        result = subprocess.run(
-            ["/usr/bin/open", absolute], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE, text=True,
-        )
-        if result.returncode:
-            raise OSError(result.stderr.strip() or "The associated application could not open the file.")
-    else:
-        subprocess.Popen(
-            ["xdg-open", absolute], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, start_new_session=True,
-        )

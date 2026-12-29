@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -18,12 +19,12 @@ SANDBOX = "/usr/bin/sandbox-exec"
 
 
 @contextmanager
-def disposable_volume(session, name):
+def disposable_volume(session, name, *, size="64m"):
     mount = session / name
     mount.mkdir()
     image = session / f"{name}.sparseimage"
     subprocess.run(
-        [HDIUTIL, "create", "-size", "64m", "-fs", "APFS", "-volname", f"saferm-{name}",
+        [HDIUTIL, "create", "-size", size, "-fs", "APFS", "-volname", f"saferm-{name}",
          "-type", "SPARSE", image], check=True, stdout=subprocess.DEVNULL, timeout=30,
     )
     subprocess.run(
@@ -36,13 +37,15 @@ def disposable_volume(session, name):
         subprocess.run([HDIUTIL, "detach", mount], check=True, stdout=subprocess.DEVNULL, timeout=30)
 
 
-def launch(session, stack, check_only):
+def launch(session, stack, check_only, pytest_arguments):
     fixture = session / "fixture"
     if check_only:
         fixture.mkdir()
         second = fixture
     else:
-        fixture = stack.enter_context(disposable_volume(session, "fixture"))
+        # Parallel coverage databases and the final JSON share the primary fixture.
+        fixture_size = "256m" if pytest_arguments is not None else "64m"
+        fixture = stack.enter_context(disposable_volume(session, "fixture", size=fixture_size))
         second = stack.enter_context(disposable_volume(session, "second"))
 
     guard = session / "outside"
@@ -69,12 +72,22 @@ def launch(session, stack, check_only):
         "LANG": "en_US.UTF-8",
         "TERM": "xterm",
     }
+    arguments = ["--check-only"] if check_only else []
+    if pytest_arguments is not None:
+        from coverage_guest import coverage_environment
+
+        env.update(coverage_environment(fixture))
+        arguments = ["--concord-pytest", *pytest_arguments]
     status = subprocess.run(
         [SANDBOX, "-f", HERE / "fixture.sb", "-D", f"FIXTURE={fixture}",
          "-D", f"SECOND_FIXTURE={second}", sys.executable, "-B", Path(__file__).resolve(),
-         "--worker", *(["--check-only"] if check_only else [])],
+         "--worker", *arguments],
         cwd=fixture, env=env, stdin=subprocess.DEVNULL, close_fds=True, timeout=240,
     )
+    if pytest_arguments is not None:
+        from coverage_guest import export_reports
+
+        export_reports(fixture)
     return status.returncode
 
 
@@ -82,6 +95,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-only", action="store_true", help="exercise only the permission canaries")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--concord-pytest", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     options = parser.parse_args()
 
     try:
@@ -92,10 +106,18 @@ def main():
             print("Filesystem containment checks passed.", flush=True)
             if options.check_only:
                 return 0
-            # exec preserves the sandbox for unittest and all of its subprocesses.
-            os.execv(sys.executable, [
-                sys.executable, "-B", "-m", "unittest", "discover", "-s", str(HERE), "-v",
-            ])
+            if options.concord_pytest is not None:
+                from coverage_guest import run_pytest
+
+                return run_pytest(options.concord_pytest)
+            sys.path.insert(0, str(PROJECT))
+            loader = unittest.TestLoader()
+            directories = [HERE, *sorted((PROJECT / "modules").glob("*/tests"))]
+            suite = unittest.TestSuite(
+                loader.discover(str(directory), top_level_dir=str(directory))
+                for directory in directories
+            )
+            return int(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
 
         if not options.check_only:
             require_vm()
@@ -107,7 +129,7 @@ def main():
         try:
             # ExitStack detaches both images before fixture cleanup.
             with ExitStack() as stack:
-                return launch(session, stack, options.check_only)
+                return launch(session, stack, options.check_only, options.concord_pytest)
         finally:
             if any((session / name).is_mount() for name in ("fixture", "second")):
                 raise RuntimeError(f"fixture volume still mounted at {session}")

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "motives": {
+    "m-369pht": {
+      "hash": "809146d679ce50507bb1184532b256d1af73021c33184dd79f554f44fef5e159",
+      "status": "active"
+    },
+    "m-6hds2r": {
+      "hash": "2958fc7d8228ea24ca6334ffded7c3e1618acc79088267eb892348eb5bf5f261",
+      "status": "active"
+    },
+    "m-7s4mdl": {
+      "hash": "50b1fe5c30ae8a37a52865b8550f21001c703c1eca3be752479787702e0c1450",
+      "status": "active"
+    },
+    "m-k9w3v2": {
+      "hash": "07826fa7a29a44d086621202fc5e2df77646930a677da9946c801c0d603c98ba",
+      "status": "active"
+    }
+  }
+}

@@ -187,3 +187,5 @@ python3 tests/run-vm.py
 The runner copies the test sources into a fresh guest through the Tart guest agent. It gives the guest no shared host folders or disks and drops its Ethernet traffic. The first run downloads the Tahoe base image. The image cache and boot logs live under `./tmp/saferm-vm-tools`, and the runner discards the guest after the suite.
 
 Inside the VM, the runner attaches two disposable APFS volumes. A macOS sandbox limits filesystem writes to those volumes and puts the test home, temporary files, and dumpster on them. Before running the suite, it checks that both the test process and a child can write inside the fixture and that attempts to delete or rename sacrificial files outside it fail. The suite requires a verified macOS guest and a passing containment check.
+
+With Concord and `uv` installed, run `make spec-coverage` to measure Python runtime coverage. The target stages the Python test dependencies under `./tmp`, runs pytest in the same disposable guest, and returns coverage and test attribution to Concord. Run `make spec-coverage ARGS=--report` to read the latest measurement and `make validate` to check the gate.

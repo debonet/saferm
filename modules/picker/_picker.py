@@ -17,8 +17,10 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from itertools import groupby
 
-from _dumpster import birthtime_ns, error_message
-from _media import ImageComparison, binary_sample, inspect_media, launch_associated, open_regular, read_only_copy
+from modules.picker._media import (
+    ImageComparison, binary_sample, inspect_media, launch_associated, open_regular, read_only_copy,
+)
+from modules.storage._dumpster import birthtime_ns, error_message
 
 
 PREVIEW_LIMIT = 12_000
@@ -61,15 +63,6 @@ def elapsed(seconds):
 
 def picker_age(value, now):
     return "unknown" if value is None else elapsed(now.timestamp() - value / 1_000_000_000)
-
-
-def picker_timestamp(value, now):
-    if value is None:
-        return "unknown"
-    seconds, _ = divmod(value, 1_000_000_000)
-    local = datetime.datetime.fromtimestamp(seconds).astimezone()
-    clock = local.strftime("%I:%M:%S %p").lstrip("0")
-    return f"{picker_age(value, now):<{AGE_WIDTH}} ({local:%Y-%m-%d} {clock:>11})"
 
 
 @dataclass(frozen=True)
@@ -371,102 +364,6 @@ def media_for(entry, available):
     return None
 
 
-def picker_diff(choices, marked, selected):
-    first, first_available = choices[marked]
-    second, second_available = choices[selected]
-    focus = media_for(second, second_available)
-    reference = media_for(first, first_available) if marked != selected else None
-    if focus is not None and focus.image is not None:
-        image = ImageComparison(focus.image, reference.image if reference is not None else None)
-        return Comparison([], image=image)
-    if focus is not None and (focus.binary or (reference is not None and reference.binary)):
-        lines = [f"Size: {focus.size:,} bytes"]
-        if reference is not None:
-            label = "Live" if isinstance(first, CurrentVersion) else "Marked"
-            lines.extend([f"{label}: {reference.size:,} bytes",
-                          f"Difference: {focus.size - reference.size:+,} bytes"])
-        return Comparison([PreviewSection(rows=[[(" " + line, "context")] for line in lines])])
-    if marked == selected:
-        return Comparison([PreviewSection(rows=[[(" " + text, "context")]
-                                                for text in picker_preview(second, second_available)])])
-    if not first_available or not second_available:
-        text = "A comparison volume is unavailable."
-    else:
-        try:
-            text = difference(first, second)
-        except OSError as error:
-            text = error_message(error)
-    rows = list(diff_rows(text)) or [("context", None, None, "No differences.")]
-    if not any(kind == "hunk" for kind, _, _, _ in rows):
-        formatted = list(format_diff(rows, 2))
-        if second_available:
-            formatted.extend([(" " + line, "context")] for line in picker_preview(second, True))
-        return Comparison([PreviewSection(rows=formatted)])
-    try:
-        raw = read_regular_file(second.payload, DIFF_FILE_LIMIT)
-    except OSError:
-        raw = None
-    file_lines = printable(raw).splitlines() if raw is not None and len(raw) <= DIFF_FILE_LIMIT else []
-    return split_comparison(rows, file_lines)
-
-
-def picker_colors(dark):
-    styles = {
-        "selected": curses.A_REVERSE, "marked": curses.A_BOLD, "context": 0,
-        "add": curses.A_BOLD, "remove": curses.A_BOLD, "hunk": curses.A_DIM,
-        "expunge": curses.A_REVERSE | curses.A_BOLD, "expunge_focus": curses.A_REVERSE,
-        "modal_background": curses.A_DIM,
-    }
-    if not curses.has_colors() or curses.COLORS < 8 or curses.COLOR_PAIRS < 6:
-        return styles
-    if curses.COLORS >= 256:
-        if dark:
-            palette = ((0, 24), (194, 22), (224, 52), (153, 17))
-            accents = ((194, 29), (224, 88), (153, 24))
-        else:
-            palette = ((0, 24), (0, 157), (0, 224), (0, 153))
-            accents = ((0, 151), (0, 217), (0, 117))
-        marked_foreground = 130
-    else:
-        diff_text = curses.COLOR_WHITE if dark else curses.COLOR_BLACK
-        palette = (
-            (curses.COLOR_BLACK, curses.COLOR_BLUE),
-            (diff_text, curses.COLOR_GREEN), (diff_text, curses.COLOR_MAGENTA),
-            (diff_text, curses.COLOR_CYAN),
-        )
-        accents = ()
-        marked_foreground = curses.COLOR_YELLOW
-    roles = ("selected", "add", "remove", "hunk")
-    for index, (role, pair) in enumerate(zip(roles, palette), 1):
-        curses.init_pair(index, *pair)
-        styles[role] = curses.color_pair(index)
-    try:
-        curses.use_default_colors()
-        curses.init_pair(5, marked_foreground, -1)
-        styles["marked"] = curses.color_pair(5) | curses.A_BOLD
-    except curses.error:
-        pass
-    if curses.COLOR_PAIRS >= 9:
-        for index, (role, pair) in enumerate(zip(roles[1:], accents), 6):
-            curses.init_pair(index, *pair)
-            styles[f"{role}_accent"] = curses.color_pair(index)
-    if curses.COLOR_PAIRS >= 10:
-        fg, bg = (231, 196) if curses.COLORS >= 256 else (curses.COLOR_WHITE, curses.COLOR_RED)
-        curses.init_pair(9, fg, bg)
-        styles["expunge"] = curses.color_pair(9)
-    if curses.COLOR_PAIRS >= 11:
-        fg, bg = (0, 217) if curses.COLORS >= 256 else (curses.COLOR_BLACK, curses.COLOR_YELLOW)
-        curses.init_pair(10, fg, bg)
-        styles["expunge_focus"] = curses.color_pair(10)
-    if curses.COLORS >= 256 and curses.COLOR_PAIRS >= 12:
-        try:
-            curses.init_pair(11, 244, -1)
-            styles["modal_background"] = curses.color_pair(11)
-        except curses.error:
-            pass
-    return styles
-
-
 def cell_width(character):
     if unicodedata.category(character) in ("Mn", "Me"):
         return 0
@@ -507,43 +404,8 @@ def wrap_cells(text, width):
         text = text[len(visible):]
 
 
-def expunge_paths(entries):
-    entries = list(entries)
-    root = os.path.commonpath([os.path.dirname(entry.path) for entry in entries])
-
-    def display(path):
-        return "".join(char if char.isprintable() and char != "\\" else repr(char)[1:-1] for char in path)
-
-    paths = [display(os.path.relpath(entry.path, root)) + ("/" if entry.directory else "") for entry in entries]
-    return f"From {display(root.rstrip('/') + '/')}", paths
-
-
 def expunge_label(path, entry, now, width):
     return f"{fit_cells(truncate_cells(path, width), width)}  {picker_age(entry.removed_ns, now)}"
-
-
-def version_rows(choices, selected, marked, capacity, now, checked=None, blocked=(), *, paths=(), path_width=0):
-    start = max(0, min(selected - capacity + 1, len(choices) - capacity))
-    if checked is None and abs(marked - selected) < capacity:
-        start = max(max(marked, selected) - capacity + 1, min(start, marked, selected))
-    rows = []
-    for index in range(start, start + capacity):
-        entry, available = choices[index]
-        if checked is not None:
-            arrow = "› " if selected == index else "  "
-            checkbox = "[x]" if index in checked else "[ ]" if available and index not in blocked else "[-]"
-            label = expunge_label(paths[index], entry, now, path_width)
-            rows.append((index, arrow, f"{arrow}{checkbox} {label}"))
-            continue
-        arrow = "━━▶ " if marked == index else "    "
-        if isinstance(entry, CurrentVersion):
-            description = "Current Version"
-        else:
-            state = "" if available else " (volume unavailable)"
-            event = "Snapshot" if entry.snapshot else "Removed"
-            description = f"{event} {picker_age(entry.removed_ns, now)}{state}"
-        rows.append((index, arrow, arrow + description))
-    return rows
 
 
 def version_details(entry, now):
@@ -583,88 +445,6 @@ def expunge_preview(choice):
     if live is not None:
         return "Current → archived", picker_diff([(live, True), choice], 0, 1)
     return "Archived preview", picker_diff([choice], 0, 0)
-
-
-def confirm_expunge(screen, entries, colors, truecolor):
-    count = str(len(entries))
-    noun = "entries" if any(entry.directory for entry in entries) else "files"
-    collective = f"There are {count} {noun}"
-    if len(entries) == 1:
-        collective = "There is 1 " + ("entry" if noun == "entries" else "file")
-    prompt = (f"{collective} marked to be expunged. Please type '{count}' to confirm "
-              "you want to permanently remove them.")
-    heading, paths = expunge_paths(entries)
-    longest_path = max(map(text_width, paths))
-    now = datetime.datetime.now().astimezone()
-    response, status, offset = "", "", 0
-    size = None
-    while True:
-        height, width = screen.getmaxyx()
-        if height < 12 or width < 40:
-            return False
-        if size != (height, width):
-            for row in range(height):
-                screen.chgat(row, 0, colors["modal_background"])
-            size = (height, width)
-            box_width = min(74, width - 4)
-            inner = box_width - 4
-            room = height - 2
-            instructions = textwrap.wrap(prompt, width=inner)
-            if len(instructions) > room - 8:
-                instructions = [f"Expunge {count} {noun}?", f"Type '{count}' to confirm."]
-            root_lines = list(wrap_cells(heading, inner))
-            path_width = min(longest_path, inner - AGE_WIDTH - 2)
-            review = root_lines[1:]
-            for entry, path in zip(entries, paths):
-                wrapped_path = list(wrap_cells(path, path_width))
-                review.extend(wrapped_path[:-1])
-                review.append(expunge_label(wrapped_path[-1], entry, now, path_width))
-            fixed_height = 7 + len(instructions)
-            visible = min(len(review), 7, room - fixed_height)
-            box_height = visible + fixed_height
-            top, left = (height - box_height) // 2, (width - box_width) // 2
-        dialog = curses.newwin(box_height, box_width, top, left)
-        dialog.keypad(True)
-        dialog.box()
-        dialog.addstr(0, 2, " Confirm permanent expunge ", curses.A_BOLD)
-        dialog.addstr(1, 2, root_lines[0], curses.A_BOLD)
-        offset = min(offset, max(0, len(review) - visible))
-        for row, label in enumerate(review[offset : offset + visible], 2):
-            dialog.addstr(row, 2, fit_cells(label, inner))
-        if len(review) > visible:
-            scroll = f"↑/↓ scroll   {offset + 1}–{offset + visible} of {len(review)}"
-            dialog.addstr(visible + 2, 2, fit_cells(scroll, inner))
-        dialog.addstr(visible + 3, 0, "├" + "─" * (box_width - 2) + "┤")
-        prompt_rows = [*instructions, f"> {response}_", status or "Enter confirm   Esc back"]
-        rgb_output = []
-        for row, text in enumerate(prompt_rows, visible + 4):
-            text = " " + fit_cells(text, inner) + " "
-            dialog.addstr(row, 1, text, colors["expunge"])
-            if truecolor:
-                rgb_output.append(rgb_cell_output(top + row, left + 1, text, EXPUNGE_RGB["expunge"]))
-
-        screen.touchwin()
-        screen.noutrefresh()
-        dialog.noutrefresh()
-        curses.doupdate()
-        paint_rgb(rgb_output)
-
-        key = dialog.getch()
-        if key in (27, ord("q")):
-            return False
-        if key in (10, 13, curses.KEY_ENTER):
-            if response == count:
-                return True
-            response = ""
-            status = "Count did not match. Try again."
-        elif ord("0") <= key <= ord("9") and len(response) < 64:
-            response += chr(key)
-            status = ""
-        elif key in (8, 127, curses.KEY_BACKSPACE):
-            response = response[:-1]
-        elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
-            step = visible if key in (curses.KEY_PPAGE, curses.KEY_NPAGE) else 1
-            offset = max(0, offset + (step if key in (curses.KEY_DOWN, curses.KEY_NPAGE) else -step))
 
 
 def wrap_diff(parts, width):
@@ -847,6 +627,268 @@ def open_version(entry, available):
     return "Opening read-only copy"
 
 
+def select(path, choices, plain):
+    if len(choices) == 1:
+        return choices[0][0]
+    if not plain and sys.stdin.isatty() and sys.stdout.isatty() and os.environ.get("TERM") not in (None, "dumb"):
+        try:
+            return curses.wrapper(pick_screen, path, choices)
+        except curses.error:
+            pass
+    if sys.stdin.isatty():
+        return pick_line(path, choices)
+    raise ValueError(f"multiple versions of {path!r}. Use --list and --id to choose a version.")
+
+
+# @implements s-pi3age
+# @tested-by #ut-piaged
+def picker_timestamp(value, now):
+    if value is None:
+        return "unknown"
+    seconds, _ = divmod(value, 1_000_000_000)
+    local = datetime.datetime.fromtimestamp(seconds).astimezone()
+    clock = local.strftime("%I:%M:%S %p").lstrip("0")
+    return f"{picker_age(value, now):<{AGE_WIDTH}} ({local:%Y-%m-%d} {clock:>11})"
+
+
+# @implements s-pi8dif
+# @implements s-pi9bin
+# @tested-by #ut-pitext
+# @tested-by #ut-pibyte
+def picker_diff(choices, marked, selected):
+    first, first_available = choices[marked]
+    second, second_available = choices[selected]
+    focus = media_for(second, second_available)
+    reference = media_for(first, first_available) if marked != selected else None
+    if focus is not None and focus.image is not None:
+        image = ImageComparison(focus.image, reference.image if reference is not None else None)
+        return Comparison([], image=image)
+    if focus is not None and (focus.binary or (reference is not None and reference.binary)):
+        lines = [f"Size: {focus.size:,} bytes"]
+        if reference is not None:
+            label = "Live" if isinstance(first, CurrentVersion) else "Marked"
+            lines.extend([f"{label}: {reference.size:,} bytes",
+                          f"Difference: {focus.size - reference.size:+,} bytes"])
+        return Comparison([PreviewSection(rows=[[(" " + line, "context")] for line in lines])])
+    if marked == selected:
+        return Comparison([PreviewSection(rows=[[(" " + text, "context")]
+                                                for text in picker_preview(second, second_available)])])
+    if not first_available or not second_available:
+        text = "A comparison volume is unavailable."
+    else:
+        try:
+            text = difference(first, second)
+        except OSError as error:
+            text = error_message(error)
+    rows = list(diff_rows(text)) or [("context", None, None, "No differences.")]
+    if not any(kind == "hunk" for kind, _, _, _ in rows):
+        formatted = list(format_diff(rows, 2))
+        if second_available:
+            formatted.extend([(" " + line, "context")] for line in picker_preview(second, True))
+        return Comparison([PreviewSection(rows=formatted)])
+    try:
+        raw = read_regular_file(second.payload, DIFF_FILE_LIMIT)
+    except OSError:
+        raw = None
+    file_lines = printable(raw).splitlines() if raw is not None and len(raw) <= DIFF_FILE_LIMIT else []
+    return split_comparison(rows, file_lines)
+
+
+# @implements s-pi6drk
+# @tested-by #ut-pipal8
+def picker_colors(dark):
+    styles = {
+        "selected": curses.A_REVERSE, "marked": curses.A_BOLD, "context": 0,
+        "add": curses.A_BOLD, "remove": curses.A_BOLD, "hunk": curses.A_DIM,
+        "expunge": curses.A_REVERSE | curses.A_BOLD, "expunge_focus": curses.A_REVERSE,
+        "modal_background": curses.A_DIM,
+    }
+    if not curses.has_colors() or curses.COLORS < 8 or curses.COLOR_PAIRS < 6:
+        return styles
+    if curses.COLORS >= 256:
+        if dark:
+            palette = ((0, 24), (194, 22), (224, 52), (153, 17))
+            accents = ((194, 29), (224, 88), (153, 24))
+        else:
+            palette = ((0, 24), (0, 157), (0, 224), (0, 153))
+            accents = ((0, 151), (0, 217), (0, 117))
+        marked_foreground = 130
+    else:
+        diff_text = curses.COLOR_WHITE if dark else curses.COLOR_BLACK
+        palette = (
+            (curses.COLOR_BLACK, curses.COLOR_BLUE),
+            (diff_text, curses.COLOR_GREEN), (diff_text, curses.COLOR_MAGENTA),
+            (diff_text, curses.COLOR_CYAN),
+        )
+        accents = ()
+        marked_foreground = curses.COLOR_YELLOW
+    roles = ("selected", "add", "remove", "hunk")
+    for index, (role, pair) in enumerate(zip(roles, palette), 1):
+        curses.init_pair(index, *pair)
+        styles[role] = curses.color_pair(index)
+    try:
+        curses.use_default_colors()
+        curses.init_pair(5, marked_foreground, -1)
+        styles["marked"] = curses.color_pair(5) | curses.A_BOLD
+    except curses.error:
+        pass
+    if curses.COLOR_PAIRS >= 9:
+        for index, (role, pair) in enumerate(zip(roles[1:], accents), 6):
+            curses.init_pair(index, *pair)
+            styles[f"{role}_accent"] = curses.color_pair(index)
+    if curses.COLOR_PAIRS >= 10:
+        fg, bg = (231, 196) if curses.COLORS >= 256 else (curses.COLOR_WHITE, curses.COLOR_RED)
+        curses.init_pair(9, fg, bg)
+        styles["expunge"] = curses.color_pair(9)
+    if curses.COLOR_PAIRS >= 11:
+        fg, bg = (0, 217) if curses.COLORS >= 256 else (curses.COLOR_BLACK, curses.COLOR_YELLOW)
+        curses.init_pair(10, fg, bg)
+        styles["expunge_focus"] = curses.color_pair(10)
+    if curses.COLORS >= 256 and curses.COLOR_PAIRS >= 12:
+        try:
+            curses.init_pair(11, 244, -1)
+            styles["modal_background"] = curses.color_pair(11)
+        except curses.error:
+            pass
+    return styles
+
+
+# @implements s-pi3rel
+# @tested-by #ut-pirelp
+def expunge_paths(entries):
+    entries = list(entries)
+    root = os.path.commonpath([os.path.dirname(entry.path) for entry in entries])
+
+    def display(path):
+        return "".join(char if char.isprintable() and char != "\\" else repr(char)[1:-1] for char in path)
+
+    paths = [display(os.path.relpath(entry.path, root)) + ("/" if entry.directory else "") for entry in entries]
+    return f"From {display(root.rstrip('/') + '/')}", paths
+
+
+# @implements s-pi7chk
+# @tested-by #ut-pib0xs
+def version_rows(choices, selected, marked, capacity, now, checked=None, blocked=(), *, paths=(), path_width=0):
+    start = max(0, min(selected - capacity + 1, len(choices) - capacity))
+    if checked is None and abs(marked - selected) < capacity:
+        start = max(max(marked, selected) - capacity + 1, min(start, marked, selected))
+    rows = []
+    for index in range(start, start + capacity):
+        entry, available = choices[index]
+        if checked is not None:
+            arrow = "› " if selected == index else "  "
+            checkbox = "[x]" if index in checked else "[ ]" if available and index not in blocked else "[-]"
+            label = expunge_label(paths[index], entry, now, path_width)
+            rows.append((index, arrow, f"{arrow}{checkbox} {label}"))
+            continue
+        arrow = "━━▶ " if marked == index else "    "
+        if isinstance(entry, CurrentVersion):
+            description = "Current Version"
+        else:
+            state = "" if available else " (volume unavailable)"
+            event = "Snapshot" if entry.snapshot else "Removed"
+            description = f"{event} {picker_age(entry.removed_ns, now)}{state}"
+        rows.append((index, arrow, arrow + description))
+    return rows
+
+
+# @implements s-pi8mdl
+# @implements s-pi5scr
+# @implements s-pi4cnt
+# @tested-by #ut-pic0nf
+def confirm_expunge(screen, entries, colors, truecolor):
+    count = str(len(entries))
+    noun = "entries" if any(entry.directory for entry in entries) else "files"
+    collective = f"There are {count} {noun}"
+    if len(entries) == 1:
+        collective = "There is 1 " + ("entry" if noun == "entries" else "file")
+    prompt = (f"{collective} marked to be expunged. Please type '{count}' to confirm "
+              "you want to permanently remove them.")
+    heading, paths = expunge_paths(entries)
+    longest_path = max(map(text_width, paths))
+    now = datetime.datetime.now().astimezone()
+    response, status, offset = "", "", 0
+    size = None
+    while True:
+        height, width = screen.getmaxyx()
+        if height < 12 or width < 40:
+            return False
+        if size != (height, width):
+            for row in range(height):
+                screen.chgat(row, 0, colors["modal_background"])
+            size = (height, width)
+            box_width = min(74, width - 4)
+            inner = box_width - 4
+            room = height - 2
+            instructions = textwrap.wrap(prompt, width=inner)
+            if len(instructions) > room - 8:
+                instructions = [f"Expunge {count} {noun}?", f"Type '{count}' to confirm."]
+            root_lines = list(wrap_cells(heading, inner))
+            path_width = min(longest_path, inner - AGE_WIDTH - 2)
+            review = root_lines[1:]
+            for entry, path in zip(entries, paths):
+                wrapped_path = list(wrap_cells(path, path_width))
+                review.extend(wrapped_path[:-1])
+                review.append(expunge_label(wrapped_path[-1], entry, now, path_width))
+            fixed_height = 7 + len(instructions)
+            visible = min(len(review), 7, room - fixed_height)
+            box_height = visible + fixed_height
+            top, left = (height - box_height) // 2, (width - box_width) // 2
+        dialog = curses.newwin(box_height, box_width, top, left)
+        dialog.keypad(True)
+        dialog.box()
+        dialog.addstr(0, 2, " Confirm permanent expunge ", curses.A_BOLD)
+        dialog.addstr(1, 2, root_lines[0], curses.A_BOLD)
+        offset = min(offset, max(0, len(review) - visible))
+        for row, label in enumerate(review[offset : offset + visible], 2):
+            dialog.addstr(row, 2, fit_cells(label, inner))
+        if len(review) > visible:
+            scroll = f"↑/↓ scroll   {offset + 1}–{offset + visible} of {len(review)}"
+            dialog.addstr(visible + 2, 2, fit_cells(scroll, inner))
+        dialog.addstr(visible + 3, 0, "├" + "─" * (box_width - 2) + "┤")
+        prompt_rows = [*instructions, f"> {response}_", status or "Enter confirm   Esc back"]
+        rgb_output = []
+        for row, text in enumerate(prompt_rows, visible + 4):
+            text = " " + fit_cells(text, inner) + " "
+            dialog.addstr(row, 1, text, colors["expunge"])
+            if truecolor:
+                rgb_output.append(rgb_cell_output(top + row, left + 1, text, EXPUNGE_RGB["expunge"]))
+
+        screen.touchwin()
+        screen.noutrefresh()
+        dialog.noutrefresh()
+        curses.doupdate()
+        paint_rgb(rgb_output)
+
+        key = dialog.getch()
+        if key in (27, ord("q")):
+            return False
+        if key in (10, 13, curses.KEY_ENTER):
+            if response == count:
+                return True
+            response = ""
+            status = "Count did not match. Try again."
+        elif ord("0") <= key <= ord("9") and len(response) < 64:
+            response += chr(key)
+            status = ""
+        elif key in (8, 127, curses.KEY_BACKSPACE):
+            response = response[:-1]
+        elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
+            step = visible if key in (curses.KEY_PPAGE, curses.KEY_NPAGE) else 1
+            offset = max(0, offset + (step if key in (curses.KEY_DOWN, curses.KEY_NPAGE) else -step))
+
+
+# @implements s-pi5tim
+# @implements s-pi2hlg
+# @implements s-pi2ins
+# @implements s-pi5fcs
+# @implements s-pi4img
+# @implements s-pi4mod
+# @implements s-pi6mrk
+# @tested-by #ut-pifrm7
+# @tested-by #ut-pifold
+# @tested-by #ut-piimky
+# @tested-by #ut-pimark
 def pick_screen(screen, path, choices, *, expunge=False, initially_checked=(), blocked=None):
     selected = 0
     marked = 0
@@ -1095,16 +1137,3 @@ def pick_screen(screen, path, choices, *, expunge=False, initially_checked=(), b
         image_key = None
         layout_width = None
         offset = active = 0
-
-
-def select(path, choices, plain):
-    if len(choices) == 1:
-        return choices[0][0]
-    if not plain and sys.stdin.isatty() and sys.stdout.isatty() and os.environ.get("TERM") not in (None, "dumb"):
-        try:
-            return curses.wrapper(pick_screen, path, choices)
-        except curses.error:
-            pass
-    if sys.stdin.isatty():
-        return pick_line(path, choices)
-    raise ValueError(f"multiple versions of {path!r}. Use --list and --id to choose a version.")

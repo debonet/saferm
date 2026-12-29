@@ -1,0 +1,59 @@
+{
+  "name": "@saferm",
+  "suites": [
+    {
+      "name": "root",
+      "directories": [
+        "tests",
+        "modules/commands/tests",
+        "modules/picker/tests",
+        "modules/storage/tests"
+      ]
+    }
+  ],
+  "test_directories": [
+    "tests",
+    "modules/commands/tests",
+    "modules/picker/tests",
+    "modules/storage/tests"
+  ],
+  "spec_directories": [
+    "specs",
+    "modules/*/specs"
+  ],
+  "intent_directories": [
+    "intent"
+  ],
+  "guidance_directories": [
+    "guidance"
+  ],
+  "languages": [
+    "bash",
+    "python"
+  ],
+  "read_directories": [
+    "."
+  ],
+  "ignored_directories": [
+    ".git",
+    "node_modules",
+    "tmp",
+    "dist",
+    "coverage",
+    "test"
+  ],
+  "record_file": "tests/interactive-passes.jsonl",
+  "coverage": {
+    "runs": [
+      {
+        "name": "macOS guest",
+        "directory": ".",
+        "runner": "pytest"
+      }
+    ],
+    "commands_before": [],
+    "source_directories": ["modules"],
+    "excluded_source_files": ["modules/commands/_coverage_runner.py"],
+    "review_file": "spec-coverage-review.md"
+  }
+}

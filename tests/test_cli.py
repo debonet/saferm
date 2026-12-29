@@ -67,6 +67,13 @@ class Commands(unittest.TestCase):
         (base / "dir" / "b").touch()
         (base / "empty").mkdir()
 
+    # @proves s-8w3fm2
+    # @proves s-k3sj7v
+    # @proves s-q8x2mv
+    # @proves s-6qr8jh
+    # @proves s-t7p2mn
+    # @proves s-j4km8q
+    # {#it-by88io}
     def test_option_parity_with_native_rm(self):
         cases = (
             (("-f",), ""),
@@ -107,6 +114,10 @@ class Commands(unittest.TestCase):
                     sorted(str(path.relative_to(native)) for path in native.rglob("*")),
                 )
 
+    # @proves s-d7zm3q
+    # @proves s-v2hk8z
+    # @proves s-w6q2dx
+    # {#it-1be3sj}
     def test_special_operands_filtered_before_any_removal(self):
         (self.work / "root-link").symlink_to("/")
         file = self.work / "file"
@@ -122,6 +133,9 @@ class Commands(unittest.TestCase):
         self.assert_success(self.command("saferecover", "file"))
         self.assertEqual(file.read_text(), "ordinary operand")
 
+    # @proves s-b8vs5z
+    # @proves s-h7t4zk
+    # {#it-jak0jg}
     def test_multiple_versions_and_noninteractive_replacement(self):
         foo, bar = self.work / "foo", self.work / "bar"
         foo.write_text("version 1")
@@ -154,6 +168,8 @@ class Commands(unittest.TestCase):
         self.assert_success(self.command("saferecover", "--id", saved_id))
         self.assertEqual(foo.read_text(), "version 1")
 
+    # @proves s-c8q4yx
+    # {#it-ysc825}
     def test_failed_replacement_puts_current_file_back(self):
         foo = self.work / "foo"
         foo.write_text("history")
@@ -165,7 +181,7 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
-import _dumpster
+from modules.storage import _dumpster
 
 dumpster = _dumpster.Dumpster()
 [(entry, available)] = list(dumpster.read())
@@ -191,6 +207,9 @@ assert list(dumpster.read()) == [(entry, True)]
         self.assert_success(self.command(sys.executable, "-c", script, cwd=PROJECT))
         self.assertEqual(foo.read_text(), "live version")
 
+    # @proves s-b8vs5z
+    # @proves s-d9hm4v
+    # {#it-vbo4n3}
     def test_directory_versions_have_separate_members(self):
         tree = self.work / "tree"
         tree.mkdir()
@@ -213,6 +232,8 @@ assert list(dumpster.read()) == [(entry, True)]
         self.assertEqual([path.name for path in tree.iterdir()], ["original"])
         self.assertEqual((tree / "original").read_text(), "version 1")
 
+    # @proves s-u7j4mv
+    # {#it-hdzsht}
     def test_recursive_dir_inode_permissions_and_children_survive(self):
         tree = self.work / "tree"
         tree.mkdir(0o750)
@@ -236,6 +257,8 @@ assert list(dumpster.read()) == [(entry, True)]
         self.assertEqual(os.readlink(tree / "link"), "missing")
         self.assertTrue((tree / "empty").is_dir())
 
+    # @proves s-v6n2gq
+    # {#it-53te8v}
     def test_partial_removal_can_be_recovered_within_live_directory(self):
         tree = self.work / "tree"
         tree.mkdir()
@@ -247,6 +270,9 @@ assert list(dumpster.read()) == [(entry, True)]
         self.assert_success(self.command("saferecover", "tree/*"))
         self.assertEqual(sorted(path.name for path in tree.iterdir()), ["a", "b"])
 
+    # @proves s-q8x2mv
+    # @proves s-x5nk7q
+    # {#it-b7rcmt}
     def test_empty_unreadable_directory_and_leading_dash(self):
         empty = self.work / "-empty"
         empty.mkdir(0o300)
@@ -255,6 +281,8 @@ assert list(dumpster.read()) == [(entry, True)]
         self.assertEqual(stat.S_IMODE(empty.stat().st_mode), 0o300)
         empty.chmod(0o700)
 
+    # @proves s-t3pv8r
+    # {#it-094v43}
     def test_case_and_literal_name_are_preserved(self):
         file = self.work / "Test [1]\nVersion"
         file.write_text("keep")
@@ -263,6 +291,8 @@ assert list(dumpster.read()) == [(entry, True)]
         self.assert_success(self.command("saferecover", "--literal", file.name))
         self.assertEqual(file.read_text(), "keep")
 
+    # @proves s-b8vs5z
+    # {#it-gkeh10}
     def test_concurrent_commands_do_not_replace_each_others_payload(self):
         children = []
         for name in ("one", "two"):
@@ -282,6 +312,8 @@ assert list(dumpster.read()) == [(entry, True)]
         for name in ("one", "two"):
             self.assertEqual((self.work / name / "foo").read_text(), name)
 
+    # @proves s-m3hz5b
+    # {#it-r9dmg6}
     def test_store_error_does_not_remove_source(self):
         (self.work / "file").write_text("keep")
         self.dumpster.mkdir(0o755)
@@ -290,6 +322,8 @@ assert list(dumpster.read()) == [(entry, True)]
         self.assertIn("private directory", result.stderr)
         self.assertEqual((self.work / "file").read_text(), "keep")
 
+    # @proves s-z5fm3c
+    # {#it-jhaa8p}
     def test_cross_volume_payload_and_recovery(self):
         second = self.fixture_root.parent / "second"
         with tempfile.TemporaryDirectory(dir=second) as folder:
@@ -303,6 +337,8 @@ assert list(dumpster.read()) == [(entry, True)]
             self.assertEqual(path.read_text(), "on the second volume")
             self.assertEqual(list(directory.iterdir()), [])
 
+    # @proves s-y7md6c
+    # {#it-zkm0xo}
     def test_recovery_refuses_a_replaced_parent_symlink(self):
         parent = self.work / "target"
         parent.mkdir()
@@ -318,6 +354,10 @@ assert list(dumpster.read()) == [(entry, True)]
         self.assertEqual(result.returncode, 1)
         self.assertFalse((survivor / "file").exists())
 
+    # @proves s-f3tn7p
+    # @proves s-w7cd4r
+    # @proves s-k6qs3x
+    # {#it-obs9so}
     def test_expunge_checks_payload_identity_and_never_follows_stored_symlinks(self):
         survivor = self.work / "survivor"
         survivor.mkdir()
@@ -328,7 +368,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
-from _dumpster import Dumpster, identity
+from modules.storage._dumpster import Dumpster, identity
 
 source, original, survivor = map(Path, sys.argv[1:])
 dumpster = Dumpster()
@@ -367,6 +407,8 @@ assert (survivor / "keep").read_text() == "live file"
                     str(survivor), cwd=PROJECT,
                 ))
 
+    # @proves s-d3mv7k
+    # {#it-rnwzic}
     def test_both_shells_pass_unquoted_recovery_patterns(self):
         for shell, aliases in (("/bin/zsh", "zsh"), ("/bin/tcsh", "tcsh")):
             with self.subTest(shell=shell):
@@ -385,6 +427,13 @@ assert (survivor / "keep").read_text() == "live file"
                 self.assertFalse((self.work / "discard").exists())
                 self.assertEqual(self.command("saferecover", "--list").returncode, 1)
 
+    # @proves s-d9xr4q
+    # @proves s-v7pk2m
+    # @proves s-j5gn8c
+    # @proves s-p6wq9r
+    # @proves s-m2nv8k
+    # @proves s-x7tf4v
+    # {#it-10iwk4}
     def test_shell_installer_preserves_startup_file_and_is_idempotent(self):
         home = self.root / "shell-home"
         config = home / "zsh-config"
@@ -425,57 +474,10 @@ assert (survivor / "keep").read_text() == "live file"
         self.assertIn("Already configured", repeated.stdout)
         self.assertEqual(target.read_bytes(), installed)
 
-    def test_installed_shell_aliases_handle_live_and_archived_patterns(self):
-        binaries = self.root / "command path"
-        binaries.mkdir()
-        for name in ("saferemove", "saferecover", "safesnapshot", "safexpunge"):
-            stub = binaries / name
-            stub.write_text('#!/bin/sh\nprintf "@@ %s\\n" "${0##*/}" "$@"\n')
-            stub.chmod(0o700)
-        for name in ("draft.one", "draft.two"):
-            (self.work / name).touch()
-
-        for shell, flags, source, profiles, no_glob in (
-            ("zsh", ("-fi",), 'source "$HOME/.zshrc"', (".zshrc",), True),
-            ("bash", ("--noprofile", "--norc", "-i"), '. "$HOME/.bashrc"', (".bashrc", ".bash_login"), False),
-            ("tcsh", ("-fi",), 'source "$HOME/.tcshrc"', (".tcshrc",), True),
-            ("csh", ("-fi",), 'source "$HOME/.cshrc"', (".cshrc",), True),
-            ("ksh", ("-i",), "", (".kshrc",), False),
-            ("sh", ("-il",), "", (".profile", ".shrc"), False),
-            ("dash", ("-il",), "", (".profile", ".shrc"), False),
-        ):
-            with self.subTest(shell=shell):
-                home = self.root / f"{shell}-home"
-                home.mkdir()
-                if shell == "bash":
-                    (home / ".bash_login").write_text("# existing login file\n")
-                env = {**self.env, "HOME": str(home), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-                       "SHELL": f"/bin/{shell}", "TERM": "dumb"}
-                env.pop("ENV", None)
-                env.pop("ZDOTDIR", None)
-                install = subprocess.run(
-                    [sys.executable, PROJECT / "install-shell", "--apply", "--shell", shell, "--bin-dir", binaries],
-                    env=env, cwd=self.work, capture_output=True, text=True, timeout=10,
-                )
-                self.assert_success(install)
-                for profile in profiles:
-                    self.assertIn(b"# >>> saferm shell setup", (home / profile).read_bytes())
-                if shell == "bash":
-                    self.assertFalse((home / ".bash_profile").exists())
-
-                archived = "archive*" if no_glob else "'archive*'"
-                result = subprocess.run(
-                    [f"/bin/{shell}", *flags], cwd=self.work, env=env, capture_output=True, text=True,
-                    input=f"{source}\nrm draft.*\nss draft.*\nundel {archived}\n"
-                          f"unrm {archived}\nexpunge {archived}\nexit\n",
-                    timeout=10,
-                )
-                self.assert_success(result)
-                self.assertEqual(re.findall(r"@@ (.*)", result.stdout), [
-                    "saferemove", "draft.one", "draft.two", "safesnapshot", "draft.one", "draft.two",
-                    "saferecover", "archive*", "saferecover", "archive*", "safexpunge", "archive*",
-                ], result.stderr)
-
+    # @proves s-q6fs2k
+    # @proves s-p8wb4t
+    # @proves s-j5cs8v
+    # {#it-hvilyx}
     def test_snapshot_alias_leaves_independent_recoverable_copies(self):
         original = self.work / "foo"
         original.write_text("archived content")
@@ -542,6 +544,8 @@ assert (survivor / "keep").read_text() == "live file"
             os.write(master, background)
         return screen, master, wait_for
 
+    # @proves s-pi7chk
+    # {#it-mfl4cp}
     def test_terminal_expunge_patterns_check_matching_versions(self):
         (self.work / "nested").mkdir()
         for name, content in (
@@ -569,6 +573,8 @@ assert (survivor / "keep").read_text() == "live file"
         self.assert_success(listing)
         self.assertEqual(len(listing.stdout.splitlines()), 5)
 
+    # @proves s-h3xb8q
+    # {#it-9cjx60}
     def test_expunge_aliases_preserve_unquoted_globs(self):
         for shell, aliases in (("/bin/zsh", "zsh"), ("/bin/tcsh", "tcsh")):
             with self.subTest(shell=shell):
@@ -579,29 +585,10 @@ assert (survivor / "keep").read_text() == "live file"
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn("safexpunge: error: an interactive terminal is required", result.stderr)
 
-    def test_bare_invocations_print_short_help(self):
-        manuals = {
-            "saferm": "saferemove", "saferemove": "saferemove", "saferecover": "saferecover",
-            "safesnapshot": "safesnapshot", "safexpunge": "safexpunge", "safeexpunge": "safexpunge",
-            "migrate-legacy-dumpster": "migrate-legacy-dumpster", "install-shell": "install-shell",
-        }
-        for name, manual in manuals.items():
-            with self.subTest(name=name):
-                help_result = self.command(name, "--help")
-                self.assert_success(help_result)
-                self.assertTrue(help_result.stdout.startswith(f"usage: {name} "))
-                self.assertIn(f"See man {manual} for details.", help_result.stdout)
-                self.assertLessEqual(len(help_result.stdout.splitlines()), 4)
-                bare = self.command(name)
-                if manual == "saferemove":
-                    self.assertEqual((bare.returncode, bare.stdout, bare.stderr), (64, "", help_result.stdout))
-                else:
-                    self.assertEqual((bare.returncode, bare.stdout, bare.stderr), (0, help_result.stdout, ""))
-        self.assertFalse(self.dumpster.exists())
-        missing_operands = self.command("saferemove", "-i")
-        self.assertEqual(missing_operands.returncode, 64)
-        self.assertTrue(missing_operands.stderr.startswith("usage: saferemove "))
-
+    # @proves s-m8gx3r
+    # @proves s-u4cp6n
+    # @proves s-g9vn2x
+    # {#it-87q8ks}
     def test_help_and_errors_use_the_invoked_name(self):
         for command, operands in (
             ("saferemove", ("missing",)), ("saferecover", ("missing",)),
@@ -621,6 +608,10 @@ assert (survivor / "keep").read_text() == "live file"
                                     for line in error.stderr.splitlines()), error.stderr)
         self.assertFalse(self.dumpster.exists())
 
+    # @proves s-n6kw4r
+    # @proves s-f2vp7m
+    # @proves s-p8zn4k
+    # {#it-0pqqyk}
     def test_expunge_recursive_scope_and_directory_flags(self):
         tree = self.work / "tree"
         tree.mkdir()
@@ -650,6 +641,11 @@ assert (survivor / "keep").read_text() == "live file"
         wait_for(b"\x1b[?1049l")
         self.assertEqual(screen.wait(timeout=5), 0)
 
+    # @proves s-y5mc3q
+    # @proves s-b6xt9m
+    # @proves s-c8jr2w
+    # @proves s-r4vn7k
+    # {#it-b7f3ol}
     def test_expunge_force_and_interactive_flags_override_each_other(self):
         (self.work / "draft").write_text("Archive")
         self.assert_success(self.command("saferemove", "draft"))
@@ -664,6 +660,8 @@ assert (survivor / "keep").read_text() == "live file"
                     wait_for(b"\x1b[?1049l")
                 self.assertEqual(screen.wait(timeout=5), status)
 
+    # @proves s-pi4cnt
+    # {#it-0bu23r}
     def test_terminal_expunge_only_deletes_reviewed_entries_after_exact_count(self):
         path = self.work / "foo"
         ids = []
@@ -712,6 +710,10 @@ assert (survivor / "keep").read_text() == "live file"
         self.assertEqual(self.command("saferecover", "--list", "--id", ids[1]).returncode, 1)
         self.assert_success(self.command("saferecover", "--list", "zmissing"))
 
+    # @proves s-pi3rel
+    # @proves s-pi8mdl
+    # @proves s-pi5scr
+    # {#it-q6bxbd}
     def test_expunge_modal_centers_red_confirmation_and_scrolls_relative_paths(self):
         (self.work / "first").mkdir()
         (self.work / "second").mkdir()
@@ -753,6 +755,9 @@ assert (survivor / "keep").read_text() == "live file"
         self.assert_success(listing)
         self.assertEqual(len(listing.stdout.splitlines()), 10)
 
+    # @proves s-pi6mrk
+    # @proves s-pi8dif
+    # {#it-qnjuws}
     def test_terminal_picker_unified_diff_and_space_to_mark(self):
         path = self.work / "foo"
         for content in ("earlier_alpha!", "ZULU42LATEST"):
@@ -800,6 +805,9 @@ assert (survivor / "keep").read_text() == "live file"
         self.assertEqual(screen.wait(timeout=5), 0)
         self.assertFalse(path.exists())
 
+    # @proves s-pi4img
+    # @proves s-pi4mod
+    # {#it-2w1mw0}
     def test_both_pickers_render_images_and_switch_diff_scale_and_mode(self):
         path = self.work / "example.png"
         path.write_bytes(solid_png(4, 4, (100, 120, 150)))
@@ -825,9 +833,12 @@ assert (survivor / "keep").read_text() == "live file"
                 wait_for(b"\x1b[?1049l")
                 self.assertEqual(screen.wait(timeout=5), 0)
 
+    # @proves s-pi7pig
+    # @proves s-pi7pik
+    # {#it-vk01mq}
     def test_identical_images_render_uniform_diff_at_every_scale(self):
         script = """
-from _media import ImageComparison, Raster
+from modules.picker._media import ImageComparison, Raster
 
 rgba = bytes((255, 72, 45, 255, 4, 23, 99, 255, 51, 161, 52, 255, 42, 49, 17, 255))
 comparison = ImageComparison(Raster(2, 2, 2, 2, rgba), Raster(2, 2, 2, 2, rgba))
@@ -838,6 +849,8 @@ for exponent in range(-8, 9):
 """
         self.assert_success(self.command(sys.executable, "-c", script, cwd=PROJECT))
 
+    # @proves s-pi9bin
+    # {#it-s6o6p1}
     def test_binary_comparison_shows_focused_size_and_signed_difference(self):
         path = self.work / "data.bin"
         path.write_bytes(b"\0" * 1234)
@@ -856,6 +869,8 @@ for exponent in range(-8, 9):
                 wait_for(b"\x1b[?1049l")
                 self.assertEqual(screen.wait(timeout=5), 0)
 
+    # @proves s-pi4opn
+    # {#it-bcnmgp}
     def test_open_archive_passes_a_read_only_copy_to_the_associated_app(self):
         path = self.work / "archive.png"
         path.write_bytes(solid_png(1, 1, (1, 2, 3)))
@@ -869,9 +884,8 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
-import _media
-import _picker
-from _dumpster import Dumpster
+from modules.picker import _media, _picker
+from modules.storage._dumpster import Dumpster
 
 entry, available = next(Dumpster().read())
 payload = Path(entry.payload)
@@ -903,6 +917,8 @@ opened.parent.rmdir()
 """
         self.assert_success(self.command(sys.executable, "-c", script, str(PROJECT), cwd=self.work))
 
+    # @proves s-pi6drk
+    # {#it-779yhu}
     def test_terminal_picker_uses_saturated_colors_on_dark_background(self):
         path = self.work / "foo"
         path.write_text("status: retired\n")
@@ -926,6 +942,8 @@ opened.parent.rmdir()
                 wait_for(b"\x1b[?1049l")
                 self.assertEqual(screen.wait(timeout=5), 0)
 
+    # @proves s-pi5fcs
+    # {#it-s1l1zk}
     def test_terminal_picker_focus_folds_and_reaches_late_changes(self):
         path = self.work / "foo"
         gap = "".join("SCROLL_visible_later_17\n" if i == 17 else f"unchanged gap line {i:03}\n"
@@ -967,6 +985,8 @@ opened.parent.rmdir()
         self.assertEqual(screen.wait(timeout=5), 0)
         self.assertEqual(path.read_text(), archived)
 
+    # @proves s-pi5tim
+    # {#it-zn7yxd}
     def test_picker_dates_move_below_list_on_narrow_terminals(self):
         path = self.work / "foo"
         for text in ("first version", "second version"):
@@ -999,6 +1019,8 @@ opened.parent.rmdir()
                 wait_for(b"\x1b[?1049l")
                 self.assertEqual(screen.wait(timeout=5), 0)
 
+    # @proves s-pi3age
+    # {#it-yi0f8z}
     def test_picker_dates_use_padded_ages_and_full_local_dates(self):
         script = """
 import datetime as dt
@@ -1008,7 +1030,7 @@ import time
 
 os.environ['TZ'] = 'UTC'
 time.tzset()
-functions = runpy.run_path('_picker.py')
+functions = runpy.run_path('modules/picker/_picker.py')
 format_date, elapsed = functions['picker_timestamp'], functions['elapsed']
 now = dt.datetime(2026, 1, 9, 12, tzinfo=dt.timezone.utc)
 for offset, expected in (
@@ -1026,6 +1048,9 @@ assert elapsed(0.5) == 'just now'
 """
         self.assert_success(self.command(sys.executable, "-c", script, cwd=PROJECT))
 
+    # @proves s-pi2hlg
+    # @proves s-pi2ins
+    # {#it-zthf8a}
     def test_picker_highlight_connects_to_the_moving_details_panel(self):
         script = """
 import curses
@@ -1033,7 +1058,7 @@ import runpy
 import time
 from types import SimpleNamespace
 
-functions = runpy.run_path('_picker.py')
+functions = runpy.run_path('modules/picker/_picker.py')
 pick_screen = functions['pick_screen']
 comparison = functions['Comparison']([functions['PreviewSection']()])
 highlight = 42
@@ -1128,6 +1153,8 @@ for width, beside in ((110, True), (60, False)):
 """
         self.assert_success(self.command(sys.executable, "-c", script, cwd=PROJECT))
 
+    # @proves s-x5nk7q
+    # {#it-7joh46}
     def test_double_dash_accepts_help_as_a_name(self):
         file = self.work / "--help"
         file.write_text("keep")
@@ -1135,6 +1162,12 @@ for width, beside in ((110, True), (60, False)):
         self.assert_success(self.command("saferecover", "--", file.name))
         self.assertEqual(file.read_text(), "keep")
 
+    # @proves s-f5qm8j
+    # @proves s-t8vx5n
+    # @proves s-k7bm4p
+    # @proves s-w3jp8c
+    # @proves s-n4zk6r
+    # {#it-xa1a86}
     def test_migration_dry_run_and_apply(self):
         legacy = self.root / "legacy"
         legacy.mkdir()
@@ -1158,6 +1191,90 @@ for width, beside in ((110, True), (60, False)):
         self.assertTrue(unknown.exists())
         self.assert_success(self.command("saferecover", "foo"))
         self.assertEqual((self.work / "foo").read_text(), "legacy")
+
+    # @proves s-v2d8qx
+    # @proves s-g5n0mb
+    # @proves s-q8kr6h
+    # @proves s-0he9xf
+    # @proves s-z4ac1j
+    # @proves s-2m8vqp
+    # @spec specs/commands.md
+    def test_installed_shell_aliases_handle_live_and_archived_patterns(self):  # {#it-7vds4p}
+        binaries = self.root / "command path"
+        binaries.mkdir()
+        for name in ("saferemove", "saferecover", "safesnapshot", "safexpunge"):
+            stub = binaries / name
+            stub.write_text('#!/bin/sh\nprintf "@@ %s\\n" "${0##*/}" "$@"\n')
+            stub.chmod(0o700)
+        for name in ("draft.one", "draft.two"):
+            (self.work / name).touch()
+
+        for shell, flags, source, profiles, no_glob in (
+            ("zsh", ("-fi",), 'source "$HOME/.zshrc"', (".zshrc",), True),
+            ("bash", ("--noprofile", "--norc", "-i"), '. "$HOME/.bashrc"', (".bashrc", ".bash_login"), False),
+            ("tcsh", ("-fi",), 'source "$HOME/.tcshrc"', (".tcshrc",), True),
+            ("csh", ("-fi",), 'source "$HOME/.cshrc"', (".cshrc",), True),
+            ("ksh", ("-i",), "", (".kshrc",), False),
+            ("sh", ("-il",), "", (".profile", ".shrc"), False),
+            ("dash", ("-il",), "", (".profile", ".shrc"), False),
+        ):
+            with self.subTest(shell=shell):
+                home = self.root / f"{shell}-home"
+                home.mkdir()
+                if shell == "bash":
+                    (home / ".bash_login").write_text("# existing login file\n")
+                env = {**self.env, "HOME": str(home), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                       "SHELL": f"/bin/{shell}", "TERM": "dumb"}
+                env.pop("ENV", None)
+                env.pop("ZDOTDIR", None)
+                install = subprocess.run(
+                    [sys.executable, PROJECT / "install-shell", "--apply", "--shell", shell, "--bin-dir", binaries],
+                    env=env, cwd=self.work, capture_output=True, text=True, timeout=10,
+                )
+                self.assert_success(install)
+                for profile in profiles:
+                    self.assertIn(b"# >>> saferm shell setup", (home / profile).read_bytes())
+                if shell == "bash":
+                    self.assertFalse((home / ".bash_profile").exists())
+
+                archived = "archive*" if no_glob else "'archive*'"
+                result = subprocess.run(
+                    [f"/bin/{shell}", *flags], cwd=self.work, env=env, capture_output=True, text=True,
+                    input=f"{source}\nrm draft.*\nss draft.*\nundel {archived}\n"
+                          f"unrm {archived}\nexpunge {archived}\nalias delete\nexit\n",
+                    timeout=10,
+                )
+                self.assert_success(result)
+                self.assertEqual(re.findall(r"@@ (.*)", result.stdout), [
+                    "saferemove", "draft.one", "draft.two", "safesnapshot", "draft.one", "draft.two",
+                    "saferecover", "archive*", "saferecover", "archive*", "safexpunge", "archive*",
+                ], result.stderr)
+                self.assertRegex(result.stdout, r"(?m)^(?:(?:alias )?delete=)?(?:'/bin/rm'|/bin/rm)$")
+
+    # @proves s-3wyk7p
+    # @spec specs/commands.md
+    def test_bare_invocations_print_short_help(self):  # {#it-61c7kq}
+        manuals = {
+            "saferm": "saferemove", "saferemove": "saferemove", "saferecover": "saferecover",
+            "safesnapshot": "safesnapshot", "safexpunge": "safexpunge", "safeexpunge": "safexpunge",
+            "migrate-legacy-dumpster": "migrate-legacy-dumpster", "install-shell": "install-shell",
+        }
+        for name, manual in manuals.items():
+            with self.subTest(name=name):
+                help_result = self.command(name, "--help")
+                self.assert_success(help_result)
+                self.assertTrue(help_result.stdout.startswith(f"usage: {name} "))
+                self.assertIn(f"See man {manual} for details.", help_result.stdout)
+                self.assertLessEqual(len(help_result.stdout.splitlines()), 4)
+                bare = self.command(name)
+                if manual == "saferemove":
+                    self.assertEqual((bare.returncode, bare.stdout, bare.stderr), (64, "", help_result.stdout))
+                else:
+                    self.assertEqual((bare.returncode, bare.stdout, bare.stderr), (0, help_result.stdout, ""))
+        self.assertFalse(self.dumpster.exists())
+        missing_operands = self.command("saferemove", "-i")
+        self.assertEqual(missing_operands.returncode, 64)
+        self.assertTrue(missing_operands.stderr.startswith("usage: saferemove "))
 
 
 if __name__ == "__main__":

@@ -148,18 +148,6 @@ def is_within(path, directory):
     return os.path.commonpath((path, directory)) == os.fspath(directory)
 
 
-def path_matches(path, pattern, literal=False, anywhere=False):
-    if anywhere:
-        path = os.path.basename(path)
-    if literal:
-        return path == pattern
-    parts = path.split("/")
-    patterns = pattern.split("/")
-    return len(parts) == len(patterns) and all(
-        fnmatch.fnmatchcase(part, component) for part, component in zip(parts, patterns)
-    )
-
-
 def search_pattern(value, literal=False):
     if not os.path.isabs(value):
         value = os.path.join(os.getcwd(), value)
@@ -177,51 +165,6 @@ def error_message(error):
 
 def snapshot_signature(info):
     return identity(info), info.st_size, info.st_mtime_ns, info.st_ctime_ns
-
-
-def copy_snapshot(source, destination, expected):
-    parent, name = os.path.split(source)
-    signature = snapshot_signature(expected)
-
-    def verify(info):
-        if snapshot_signature(info) != signature:
-            raise OSError(errno.EBUSY, "file changed while it was being copied")
-
-    with open_directory(parent) as parent_fd:
-        verify(os.stat(name, dir_fd=parent_fd, follow_symlinks=False))
-        if stat.S_ISLNK(expected.st_mode):
-            destination.symlink_to(os.readlink(name, dir_fd=parent_fd))
-        else:
-            source_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
-            try:
-                verify(os.fstat(source_fd))
-                with destination.open("xb") as output:
-                    if fcopyfile(source_fd, output.fileno(), None, COPYFILE_ALL):
-                        code = ctypes.get_errno()
-                        raise OSError(code, os.strerror(code))
-                    os.fsync(output.fileno())
-                verify(os.fstat(source_fd))
-            finally:
-                os.close(source_fd)
-        verify(os.stat(name, dir_fd=parent_fd, follow_symlinks=False))
-
-
-def expunge_payload(parent_fd, name, device, expected=None, *, recursive):
-    current = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-    if expected is not None and identity(current) != expected:
-        raise OSError(errno.EBUSY, "stored item changed after review")
-    if current.st_dev != device:
-        raise OSError(errno.EXDEV, "refusing to cross a mount point in the dumpster")
-    if not stat.S_ISDIR(current.st_mode):
-        os.unlink(name, dir_fd=parent_fd)
-        return
-    if recursive:
-        with open_directory(name, os.O_RDONLY, dir_fd=parent_fd) as directory:
-            if identity(os.fstat(directory)) != identity(current):
-                raise OSError(errno.EBUSY, "stored directory changed during expunge")
-            for child in os.listdir(directory):
-                expunge_payload(directory, child, device, recursive=True)
-    os.rmdir(name, dir_fd=parent_fd)
 
 
 @dataclass(frozen=True)
@@ -276,6 +219,87 @@ class Dumpster:
                 continue
         raise OSError(errno.EXDEV, "no writable private dumpster on this volume")
 
+    def discard(self, identifier):
+        record_dir = self.entries_path / identifier
+        for name in ("record.tmp", "record.json"):
+            (record_dir / name).unlink(missing_ok=True)
+        try:
+            record_dir.rmdir()
+        except FileNotFoundError:
+            pass
+
+    def read(self):
+        try:
+            check_private_directory(self.root)
+            check_private_directory(self.entries_path)
+        except FileNotFoundError:
+            return
+        for record_dir in self.entries_path.iterdir():
+            try:
+                check_private_directory(record_dir)
+                with (record_dir / "record.json").open(encoding="utf-8") as stream:
+                    entry = Entry(**json.load(stream))
+                if entry.id != record_dir.name:
+                    raise ValueError(f"invalid dumpster entry {record_dir.name}")
+                payload = Path(entry.payload)
+                if entry.external:
+                    if payload.name != entry.id or payload.parent.name != VOLUME_DIRECTORY:
+                        raise ValueError(f"invalid payload location for {entry.id}")
+                    try:
+                        check_private_directory(payload.parent)
+                    except FileNotFoundError:
+                        yield entry, False
+                        continue
+                elif payload != record_dir / "item":
+                    raise ValueError(f"invalid payload location for {entry.id}")
+                if os.path.lexists(payload):
+                    yield entry, True
+            except FileNotFoundError:
+                continue
+
+    def expunge(self, entry, expected, *, recursive=False):
+        if expected is None:
+            raise ValueError("dumpster entry must be reviewed before expunge")
+        if re.fullmatch(r"[0-9a-f]{32}", entry.id) is None:
+            raise ValueError("invalid dumpster entry ID")
+        check_private_directory(self.root)
+        check_private_directory(self.entries_path)
+        with open_directory(self.entries_path, os.O_RDONLY) as index_fd:
+            with locked_record(entry.id, dir_fd=index_fd) as record_fd:
+                check_private_info(os.fstat(record_fd), entry.id)
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                fd = os.open("record.json", flags, dir_fd=record_fd)
+                with os.fdopen(fd, encoding="utf-8") as stream:
+                    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                        raise ValueError("invalid dumpster record")
+                    recorded = Entry(**json.load(stream))
+                if recorded != entry:
+                    raise OSError(errno.EBUSY, "dumpster entry changed after review")
+
+                payload = Path(entry.payload)
+                if entry.external:
+                    if (not payload.is_absolute() or payload.name != entry.id
+                            or payload.parent.name != VOLUME_DIRECTORY):
+                        raise ValueError("invalid external dumpster location")
+                    with open_directory(payload.parent, os.O_RDONLY) as parent_fd:
+                        info = os.fstat(parent_fd)
+                        check_private_info(info, payload.parent)
+                        expunge_payload(parent_fd, entry.id, info.st_dev, expected, recursive=recursive)
+                else:
+                    if payload != self.entries_path / entry.id / "item":
+                        raise ValueError("invalid dumpster payload location")
+                    expunge_payload(record_fd, "item", os.fstat(record_fd).st_dev, expected, recursive=recursive)
+
+                os.unlink("record.json", dir_fd=record_fd)
+                os.rmdir(entry.id, dir_fd=index_fd)
+
+    # @implements s-b8vs5z
+    # @implements s-m3hz5b
+    # @implements s-z5fm3c
+    # @implements s-p8wb4t
+    # @tested-by #ut-51dz0n
+    # @tested-by #ut-51dz1n
+    # @tested-by #ut-51dz2n
     def archive(self, source, info, tree, operand, *, original=None, removed_ns=None,
                 empty=False, snapshot=False):
         if original is None:
@@ -349,44 +373,13 @@ class Dumpster:
             raise
         return entry
 
-    def discard(self, identifier):
-        record_dir = self.entries_path / identifier
-        for name in ("record.tmp", "record.json"):
-            (record_dir / name).unlink(missing_ok=True)
-        try:
-            record_dir.rmdir()
-        except FileNotFoundError:
-            pass
-
-    def read(self):
-        try:
-            check_private_directory(self.root)
-            check_private_directory(self.entries_path)
-        except FileNotFoundError:
-            return
-        for record_dir in self.entries_path.iterdir():
-            try:
-                check_private_directory(record_dir)
-                with (record_dir / "record.json").open(encoding="utf-8") as stream:
-                    entry = Entry(**json.load(stream))
-                if entry.id != record_dir.name:
-                    raise ValueError(f"invalid dumpster entry {record_dir.name}")
-                payload = Path(entry.payload)
-                if entry.external:
-                    if payload.name != entry.id or payload.parent.name != VOLUME_DIRECTORY:
-                        raise ValueError(f"invalid payload location for {entry.id}")
-                    try:
-                        check_private_directory(payload.parent)
-                    except FileNotFoundError:
-                        yield entry, False
-                        continue
-                elif payload != record_dir / "item":
-                    raise ValueError(f"invalid payload location for {entry.id}")
-                if os.path.lexists(payload):
-                    yield entry, True
-            except FileNotFoundError:
-                continue
-
+    # @implements s-h7t4zk
+    # @implements s-c8q4yx
+    # @implements s-u7j4mv
+    # @implements s-v6n2gq
+    # @implements s-y7md6c
+    # @tested-by #ut-51dz3n
+    # @tested-by #ut-51dz4n
     def restore(self, entry, *, current=None):
         record_dir = self.entries_path / entry.id
         with locked_record(record_dir):
@@ -412,38 +405,69 @@ class Dumpster:
             self.discard(entry.id)
             return saved
 
-    def expunge(self, entry, expected, *, recursive=False):
-        if expected is None:
-            raise ValueError("dumpster entry must be reviewed before expunge")
-        if re.fullmatch(r"[0-9a-f]{32}", entry.id) is None:
-            raise ValueError("invalid dumpster entry ID")
-        check_private_directory(self.root)
-        check_private_directory(self.entries_path)
-        with open_directory(self.entries_path, os.O_RDONLY) as index_fd:
-            with locked_record(entry.id, dir_fd=index_fd) as record_fd:
-                check_private_info(os.fstat(record_fd), entry.id)
-                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-                fd = os.open("record.json", flags, dir_fd=record_fd)
-                with os.fdopen(fd, encoding="utf-8") as stream:
-                    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                        raise ValueError("invalid dumpster record")
-                    recorded = Entry(**json.load(stream))
-                if recorded != entry:
-                    raise OSError(errno.EBUSY, "dumpster entry changed after review")
 
-                payload = Path(entry.payload)
-                if entry.external:
-                    if (not payload.is_absolute() or payload.name != entry.id
-                            or payload.parent.name != VOLUME_DIRECTORY):
-                        raise ValueError("invalid external dumpster location")
-                    with open_directory(payload.parent, os.O_RDONLY) as parent_fd:
-                        info = os.fstat(parent_fd)
-                        check_private_info(info, payload.parent)
-                        expunge_payload(parent_fd, entry.id, info.st_dev, expected, recursive=recursive)
-                else:
-                    if payload != self.entries_path / entry.id / "item":
-                        raise ValueError("invalid dumpster payload location")
-                    expunge_payload(record_fd, "item", os.fstat(record_fd).st_dev, expected, recursive=recursive)
+# @implements s-t3pv8r
+# @tested-by #ut-51dz5n
+def path_matches(path, pattern, literal=False, anywhere=False):
+    if anywhere:
+        path = os.path.basename(path)
+    if literal:
+        return path == pattern
+    parts = path.split("/")
+    patterns = pattern.split("/")
+    return len(parts) == len(patterns) and all(
+        fnmatch.fnmatchcase(part, component) for part, component in zip(parts, patterns)
+    )
 
-                os.unlink("record.json", dir_fd=record_fd)
-                os.rmdir(entry.id, dir_fd=index_fd)
+
+# @implements s-q6fs2k
+# @implements s-j5cs8v
+# @tested-by #ut-51dz6n
+def copy_snapshot(source, destination, expected):
+    parent, name = os.path.split(source)
+    signature = snapshot_signature(expected)
+
+    def verify(info):
+        if snapshot_signature(info) != signature:
+            raise OSError(errno.EBUSY, "file changed while it was being copied")
+
+    with open_directory(parent) as parent_fd:
+        verify(os.stat(name, dir_fd=parent_fd, follow_symlinks=False))
+        if stat.S_ISLNK(expected.st_mode):
+            destination.symlink_to(os.readlink(name, dir_fd=parent_fd))
+        else:
+            source_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+            try:
+                verify(os.fstat(source_fd))
+                with destination.open("xb") as output:
+                    if fcopyfile(source_fd, output.fileno(), None, COPYFILE_ALL):
+                        code = ctypes.get_errno()
+                        raise OSError(code, os.strerror(code))
+                    os.fsync(output.fileno())
+                verify(os.fstat(source_fd))
+            finally:
+                os.close(source_fd)
+        verify(os.stat(name, dir_fd=parent_fd, follow_symlinks=False))
+
+
+# @implements s-f3tn7p
+# @implements s-w7cd4r
+# @implements s-k6qs3x
+# @tested-by #ut-51dz7n
+# @tested-by #ut-51dz8n
+def expunge_payload(parent_fd, name, device, expected=None, *, recursive):
+    current = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    if expected is not None and identity(current) != expected:
+        raise OSError(errno.EBUSY, "stored item changed after review")
+    if current.st_dev != device:
+        raise OSError(errno.EXDEV, "refusing to cross a mount point in the dumpster")
+    if not stat.S_ISDIR(current.st_mode):
+        os.unlink(name, dir_fd=parent_fd)
+        return
+    if recursive:
+        with open_directory(name, os.O_RDONLY, dir_fd=parent_fd) as directory:
+            if identity(os.fstat(directory)) != identity(current):
+                raise OSError(errno.EBUSY, "stored directory changed during expunge")
+            for child in os.listdir(directory):
+                expunge_payload(directory, child, device, recursive=True)
+    os.rmdir(name, dir_fd=parent_fd)

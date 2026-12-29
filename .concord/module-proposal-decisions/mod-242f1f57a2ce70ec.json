@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "id": "mod-242f1f57a2ce70ec",
+  "evidence_fingerprint": "242f1f57a2ce70ecce4b059c1fc8dc242797dd3151f14ae2da033fbe10837572",
+  "disposition": "acted-upon",
+  "note": "The refreshed proposal retains the three approved module boundaries and moves. The indexed public command specification documents the existing launcher paths and alias dispatch covered by the approval.",
+  "reviewed_at": "2026-12-29T19:11:13.599Z",
+  "intent_id": "m-7s4mdl",
+  "scope": {
+    "kind": "model-proposal:mod-242f1f57a2ce70ec",
+    "affected_paths": [
+      "specs/commands.md"
+    ]
+  }
+}

@@ -17,15 +17,26 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 IMAGE = "ghcr.io/cirruslabs/macos-tahoe-base@sha256:f747a1980f560701c3f91ea5559371df4d12d2ff78a4b0bf34ba2d48135bb51a"
 ARTIFACTS = (
-    "_cli.py", "_dumpster.py", "_media.py", "_picker.py", "install-shell", "migrate-legacy-dumpster", "saferemove",
-    "saferecover",
-    "safesnapshot", "safexpunge",
+    "modules/commands/_cli.py", "modules/storage/_dumpster.py",
+    "modules/picker/_media.py", "modules/picker/_picker.py",
+    "modules/commands/saferemove.py", "modules/commands/saferecover.py",
+    "modules/commands/safesnapshot.py", "modules/commands/safexpunge.py",
+    "modules/commands/migrate_legacy_dumpster.py", "modules/commands/install_shell.py",
+    "modules/commands/_coverage_runner.py", "modules/commands/tests/test_entry_points.py",
+    "modules/commands/tests/test_remove_contracts.py",
+    "modules/commands/tests/test_recovery_expunge_contracts.py",
+    "modules/commands/tests/test_install_import_contracts.py",
+    "modules/picker/tests/test_picker_contracts.py",
+    "modules/storage/tests/test_storage_contracts.py",
+    "install-shell", "migrate-legacy-dumpster", "saferemove", "saferecover", "safesnapshot", "safexpunge",
     "shell/aliases.fish", "shell/aliases.sh", "shell/aliases.tcsh", "shell/aliases.zsh",
     "tests/containment.py", "tests/fixture.sb", "tests/run-contained.py", "tests/test_cli.py",
 )
+GUEST_COVERAGE = "tmp/concord-coverage"
+GUEST_REPORTS = ("pytest-items.json", "saferm-guest-coverage.json")
 
 
-def test_archive():
+def test_archive(coverage_directory=None):
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as archive:
         for name in ARTIFACTS:
@@ -38,7 +49,23 @@ def test_archive():
             if not path.is_symlink() or os.readlink(path) != target:
                 raise RuntimeError(f"expected {alias} to link to {target}")
             archive.add(path, arcname=alias, recursive=False)
+        if coverage_directory is not None:
+            archive.add(PROJECT / "tests" / "coverage_guest.py", arcname="tests/coverage_guest.py")
+            archive.add(coverage_directory / "concord_pytest_coverage_plugin.py",
+                        arcname=f"{GUEST_COVERAGE}/concord_pytest_coverage_plugin.py")
+            archive.add(PROJECT / "tmp" / "saferm-coverage-deps", arcname=f"{GUEST_COVERAGE}/packages")
     return stream.getvalue()
+
+
+def guest_pytest_arguments(arguments, directory):
+    converted = []
+    for argument in arguments:
+        option = "--cov=" if argument.startswith("--cov=") else ""
+        value = argument[len(option):]
+        if Path(value).is_absolute():
+            value = Path(directory) / Path(value).relative_to(PROJECT)
+        converted.append(option + str(value))
+    return converted
 
 
 def discard_network_frames(endpoint, stop):
@@ -61,7 +88,8 @@ class Tart:
         }
 
     def command(self, *args, **options):
-        return subprocess.run([self.executable, *args], env=self.environment, check=True, **options)
+        options.setdefault("check", True)
+        return subprocess.run([self.executable, *args], env=self.environment, **options)
 
     def guest(self, vm, *args, **options):
         return self.command("exec", vm, *args, **options)
@@ -78,7 +106,7 @@ class Tart:
                 time.sleep(2)
         raise RuntimeError("timed out waiting for the guest agent")
 
-    def run_tests(self, vm, process):
+    def run_tests(self, vm, process, coverage_directory, pytest_arguments):
         self.wait_for_guest(vm, process)
         version = self.guest(vm, "/usr/bin/sw_vers", text=True, capture_output=True, timeout=15)
         print(version.stdout.strip(), flush=True)
@@ -90,15 +118,29 @@ class Tart:
         if not directory.startswith("/") or Path(directory).name != vm or "\n" in directory:
             raise RuntimeError("could not create a private directory in the guest")
         self.command("exec", "-i", vm, "/usr/bin/tar", "-xf", "-", "-C", directory,
-                     input=test_archive(), timeout=30)
-        self.guest(
+                     input=test_archive(coverage_directory), timeout=30)
+        arguments = ()
+        output = {}
+        if coverage_directory is not None:
+            arguments = ("--concord-pytest", *guest_pytest_arguments(pytest_arguments, directory))
+            output = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
+        result = self.guest(
             vm, "/bin/sh", "-c",
             'export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"; '
-            'cd "$1" && exec python3 -B tests/run-contained.py',
-            "saferm", directory, timeout=360,
+            'cd "$1" && shift && exec python3 -B tests/run-contained.py "$@"',
+            "saferm", directory, *arguments, timeout=360, check=coverage_directory is None, **output,
         )
+        if coverage_directory is not None:
+            (self.scratch / f"{vm}-pytest.log").write_bytes(result.stdout)
+            for name in GUEST_REPORTS:
+                report = self.guest(
+                    vm, "/bin/cat", f"{directory}/{GUEST_COVERAGE}/{name}", capture_output=True, timeout=15,
+                )
+                with (coverage_directory / name).open("xb") as stream:
+                    stream.write(report.stdout)
+        return result.returncode
 
-    def run(self, image):
+    def run(self, image, coverage_directory=None, pytest_arguments=()):
         vm = f"saferm-vm-{uuid.uuid4().hex[:12]}"
         log_path = self.scratch / f"{vm}.log"
         print(f"Cloning a disposable guest from {image}", flush=True)
@@ -122,7 +164,7 @@ class Tart:
                         pass_fds=(guest.fileno(),),
                     )
                     guest.close()
-                    self.run_tests(vm, process)
+                    return self.run_tests(vm, process, coverage_directory, pytest_arguments)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             raise RuntimeError(f"{error}\nVM log: {log_path}") from error
         finally:
@@ -142,6 +184,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tart", type=Path, help="path to the Tart executable")
     parser.add_argument("--image", default=IMAGE, help="Tart image for a disposable macOS guest")
+    parser.add_argument("--concord-pytest", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     options = parser.parse_args()
     scratch = PROJECT / "tmp" / "saferm-vm-tools"
     bundled = scratch / "release" / "tart.app" / "Contents" / "MacOS" / "tart"
@@ -154,13 +197,19 @@ def main():
         if scratch != scratch.resolve() or state != state.resolve():
             raise RuntimeError("the VM scratch directories must be real directories")
         scratch.mkdir(parents=True, exist_ok=True)
-        Tart(Path(executable).resolve(strict=True), scratch).run(options.image)
+        coverage_directory = None
+        if options.concord_pytest is not None:
+            coverage_directory = Path(os.environ["CONCORD_PYTEST_COVERAGE_ITEMS"]).resolve().parent
+            if not coverage_directory.is_relative_to(PROJECT / "tmp"):
+                raise ValueError("expected Concord's coverage files inside the project tmp directory")
+        return Tart(Path(executable).resolve(strict=True), scratch).run(
+            options.image, coverage_directory, options.concord_pytest,
+        )
     except KeyboardInterrupt:
         return 130
-    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"VM tests: {error}", file=sys.stderr)
         return 1
-    return 0
 
 
 if __name__ == "__main__":
